@@ -1,0 +1,4407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  // OPTIONAL: if friends often can't connect, paste your relay address between the quotes below.
+  window.RELAY_URL = '';
+</script>
+<title>The Backrooms</title>
+<style>
+  /* Layout: full-screen canvas, state readout top-left, controls bottom-left */
+  :root { color-scheme: dark; --bg:#171c24; --panel:rgba(14,18,25,.82); --fg:#eef2f6; --muted:#a4b0bf; --accent:#ffb547; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--fg);
+    font:14px/1.5 system-ui, sans-serif; }
+  [hidden] { display:none !important; }   /* lets the hidden attribute win over display rules below */
+  canvas:not(#map) { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:crosshair; }
+  .panel { position:fixed; background:var(--panel); border-radius:8px; padding:10px 14px; pointer-events:none; }
+  #hud { max-width:min(430px, calc(100% - 60px)); top:calc(16px + env(safe-area-inset-top, 0px)); left:16px; min-width:150px; font-variant-numeric:tabular-nums; }
+  #state { display:block; font-size:22px; font-weight:700; color:var(--accent); }
+  #info { color:var(--muted); }
+  #controls { position:fixed; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); left:16px; right:140px; display:flex;
+    flex-direction:column; align-items:flex-start; gap:8px; pointer-events:none; }
+  #help { position:static; color:var(--muted); }
+  #helptoggle { pointer-events:auto; font:600 13px system-ui, sans-serif; padding:7px 12px; border:1px solid #4a5566; border-radius:8px;
+    background:var(--panel); color:var(--fg); cursor:pointer; }
+  #helptoggle:hover { border-color:var(--accent); }
+  #helptoggle:focus-visible { outline:3px solid var(--fg); outline-offset:2px; }
+  #help b { color:var(--fg); }
+  #help span { display:inline-block; margin-right:14px; }
+  #cross { position:fixed; left:50%; top:50%; width:4px; height:4px; margin:-2px; border-radius:50%; background:var(--fg); pointer-events:none; }
+  #danger { position:fixed; inset:0; pointer-events:none; opacity:0;
+    background:radial-gradient(ellipse at center, transparent 40%, #8d0b0b 100%); }
+  #hiding { position:fixed; inset:0; pointer-events:none;
+    background:radial-gradient(ellipse at center, transparent 45%, rgba(8,5,0,.75) 100%); }
+  #hint { top:74%; left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 64px); text-align:center; }
+  #blackout { position:fixed; inset:0; pointer-events:none; opacity:0; background:#0c0203; }
+  #tasks { top:calc(16px + env(safe-area-inset-top, 0px)); right:16px; width:250px; }
+  #tasks strong { display:block; margin-bottom:4px; }
+  #tasklist, #team { list-style:none; margin:0; padding:0; }
+  #tasklist li, #team li { display:flex; align-items:center; gap:8px; }
+  #tasklist i, #team i, .roster i { flex:none; width:9px; height:9px; border-radius:50%; }
+  #tasklist .name, #team .name { flex:1; min-width:0; }
+  #tasklist .where, #team .where { flex:none; display:flex; gap:4px; color:var(--muted); }
+  #tasklist .where b { display:inline-block; color:var(--fg); }
+  #tasklist li.done .name { text-decoration:line-through; color:var(--muted); }
+  #tasklist li.locked { color:var(--muted); }
+  @media (max-width:620px) { #tasks { top:auto; bottom:45%; right:16px; width:220px; font-size:12px; } }
+  #prompt { top:64%; left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 64px); text-align:center; }
+  #bar { height:8px; margin-top:8px; border-radius:4px; background:#39414d; overflow:hidden; }
+  #fill { height:100%; background:var(--accent); }
+  #code { display:flex; justify-content:center; gap:8px; margin-top:8px; font:700 24px ui-monospace, monospace; }
+  #code span { width:34px; border-radius:6px; background:#39414d; }
+  #code span.typed { background:#2f8a4b; }
+  #map { position:fixed; left:50%; top:46%; transform:translate(-50%,-50%); width:min(92vw, 70vh); height:min(92vw, 70vh);
+    border:3px solid var(--panel); border-radius:8px; pointer-events:none; }
+  #death, #win, #over { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
+    background:rgba(12,2,3,.9); animation:fade .5s ease-out; }
+  #win { background:rgba(3,14,7,.92); }
+  #death h1, #win h1, #over h1 { margin:0; font-size:clamp(40px, 10vw, 80px); color:#ff4a3d; text-align:center; }
+  #win h1, #over h1.good { color:#5dff8c; }
+  .again { font:700 16px system-ui, sans-serif; padding:10px 22px; border:0; border-radius:8px; background:var(--accent); color:#1b1205; cursor:pointer; }
+  .again:focus-visible { outline:3px solid var(--fg); outline-offset:2px; }
+  @keyframes fade { from { opacity:0; } }
+  #error { top:50%; left:50%; transform:translate(-50%,-50%); width:min(420px, calc(100% - 64px)); }
+  #team { margin-top:2px; }
+  #tasks strong + #team { margin-top:0; }
+  #tasks strong.more { margin-top:10px; }
+  /* Menus sit over a slow view of the starting room */
+  .screen { position:fixed; inset:0; display:flex; padding:16px; overflow:auto; background:rgba(8,9,6,.55); }
+  .card { margin:auto; width:min(380px, 100%); box-sizing:border-box; padding:24px; border-radius:12px; background:rgba(14,18,25,.95);
+    display:flex; flex-direction:column; gap:12px; }
+  .card h1 { margin:0; font-size:30px; color:var(--accent); line-height:1.2; }
+  .card p { margin:0; color:var(--muted); overflow-wrap:anywhere; }
+  .card label { display:flex; flex-direction:column; gap:4px; font-weight:700; }
+  input { font:16px system-ui, sans-serif; padding:10px 12px; border-radius:8px; border:1px solid #4a5463; background:#0b0f15; color:var(--fg); min-width:0; }
+  input:focus-visible { outline:3px solid var(--accent); outline-offset:1px; }
+  #roomcode { flex:1; text-transform:uppercase; letter-spacing:.2em; }
+  .row { display:flex; gap:8px; }
+  .plain { background:#39414d; color:var(--fg); }
+  .again:disabled { opacity:.5; }
+  #menuerror:empty { display:none; }
+  .card #menuerror, .card #servicenote { color:#ff8379; }
+  #code4 { font:700 56px ui-monospace, monospace; letter-spacing:.18em; text-align:center; user-select:all; }
+  .roster { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+  .roster li { display:flex; align-items:center; gap:10px; }
+  #banner { top:calc(16px + env(safe-area-inset-top, 0px)); left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 64px); text-align:center; }
+  #toast { top:22%; left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 64px); text-align:center; }
+  #leave { position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); }
+  hr { width:100%; border:0; border-top:1px solid #39414d; margin:2px 0; }
+  #menustatus:empty { display:none; }
+  #death, #win { pointer-events:none; }
+  @media (max-width:900px) { #banner { top:auto; bottom:35%; } }
+</style>
+</head>
+<body>
+
+<div id="gameui" hidden>
+  <div id="danger"></div>
+  <div id="blackout"></div>
+  <div id="hiding" hidden></div>
+  <div id="hud" class="panel"><span id="state"></span><span id="info"></span></div>
+  <div id="cross" hidden></div>
+  <div id="controls">
+  <div id="help" class="panel">
+    <span><b>Click</b> capture mouse (or drag)</span>
+    <span><b>WASD</b> move</span>
+    <span><b>Shift</b> run</span>
+    <span><b>Space</b> jump</span>
+    <span><b>C while running</b> slide</span>
+    <span><b>Hold C</b> crouch</span>
+    <span><b>Run + jump along a wall</b> wall run</span>
+    <span><b>Space on wall</b> wall jump</span>
+    <span><b>E</b> use / hide in wardrobe</span>
+    <span><b>Hold Space inside</b> peek</span>
+    <span><b>1–4</b> terminal code</span>
+    <span><b>T</b> torch</span>
+    <span><b>Tab</b> map</span>
+    <span><b>V</b> 1st / 3rd person</span>
+    <span><b>Wheel</b> zoom</span>
+    <span id="restartkey" hidden><b>R</b> restart</span>
+    <span><b>H</b> show / hide controls</span>
+    <span><b>Esc</b> release mouse</span>
+  </div>
+  <button id="helptoggle" type="button" aria-controls="help" aria-expanded="true">Hide controls (H)</button>
+  </div>
+  <div id="death" hidden><h1>You died</h1><span id="deathnote">Stick around to watch your team.</span></div>
+  <div id="win" hidden><h1>You escaped</h1><span id="winnote">Now watch the others make it out.</span></div>
+  <div id="tasks" class="panel"><strong>Tasks</strong><ul id="tasklist"></ul><strong id="teamtitle" class="more">Team</strong><ul id="team"></ul></div>
+  <div id="prompt" class="panel" hidden><div id="prompttext"></div><div id="bar" hidden><div id="fill"></div></div><div id="code" hidden></div></div>
+  <div id="hint" class="panel" hidden></div>
+  <div id="banner" class="panel" hidden></div>
+  <canvas id="map" width="800" height="800" hidden></canvas>
+  <div id="over" hidden><h1 id="overtitle"></h1><span id="overtime"></span><ul id="results" class="roster"></ul>
+    <div class="row"><button id="again" class="again" type="button">Back to lobby</button><button id="overleave" class="again plain" type="button">Leave</button></div></div>
+  <button id="leave" class="again plain" type="button" tabindex="-1">Leave</button>
+</div>
+<div id="toast" class="panel" hidden></div>
+
+<div id="menu" class="screen">
+  <div class="card">
+    <h1>The Backrooms</h1>
+    <p>Finish the tasks and get out. Play on your own, or with up to 3 friends.</p>
+    <button id="solo" class="again" type="button">Play solo</button>
+    <hr>
+    <label>Your name<input id="name" maxlength="16" autocomplete="off" placeholder="Player"></label>
+    <button id="create" class="again" type="button">Create a room</button>
+    <label for="roomcode">Join a friend's room</label>
+    <div class="row"><input id="roomcode" maxlength="4" autocomplete="off" spellcheck="false" placeholder="CODE"><button id="join" class="again plain" type="button">Join</button></div>
+    <p id="menustatus" role="status"></p>
+    <p id="menuerror" role="alert"></p>
+  </div>
+</div>
+
+<div id="lobby" class="screen" hidden>
+  <div class="card">
+    <p>Room code</p>
+    <div id="code4"></div>
+    <p id="invite"></p>
+    <button id="copy" class="again plain" type="button">Copy invite link</button>
+    <ul id="players" class="roster"></ul>
+    <p id="count"></p>
+    <p id="servicenote" role="alert" hidden>Reconnecting to the connection service. Friends can’t join until this message goes away.</p>
+    <button id="start" class="again" type="button">Start game</button>
+    <p id="waiting" hidden></p>
+    <p id="hostnote" hidden>You’re the host: keep this tab open, or the game ends for everyone.</p>
+    <button id="lobbyleave" class="again plain" type="button">Leave room</button>
+  </div>
+</div>
+
+<div id="error" class="panel" hidden>The game could not start. It needs WebGL and an internet connection to load Three.js. Check both, then reload.</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script>
+  // Shows a message if the game fails to load or crashes during startup.
+  addEventListener('load', () => setTimeout(() => {
+    if (!window.game) document.getElementById('error').hidden = false;
+  }, 6000));
+</script>
+<script type="module">
+// shared/config.js
+var CONFIG = {
+  walkSpeed: 3.8,
+  // metres per second
+  runSpeed: 8.5,
+  groundAccel: 14,
+  // higher = snappier starts and stops
+  airAccel: 3,
+  // steering while airborne
+  gravity: 22,
+  jumpHeight: 1.25,
+  stepHeight: 0.35,
+  // ledges this low are walked up automatically
+  coyoteTime: 0.12,
+  // can still jump just after leaving a ledge (or wall)
+  wallRunMinSpeed: 5.2,
+  // speed along the wall needed to start (above walking speed)
+  wallRunSpeed: 9,
+  wallRunTime: 1.5,
+  // longest single wall run, in seconds
+  wallRunGravity: 4.5,
+  // weaker than normal gravity, so you sink slowly
+  wallRunLift: [2, 3.5],
+  // min and max upward speed when you attach
+  wallRunTilt: 0.16,
+  // camera roll in radians (0 turns it off)
+  wallJumpPush: 7.5,
+  // speed away from the wall
+  wallJumpHeight: 1,
+  wallJumpLock: 0.45,
+  // air steering is weakened this long after a wall jump
+  jumpBuffer: 0.12,
+  // jump pressed just before landing still counts
+  slideMinSpeed: 5.2,
+  // must be faster than walking to start a slide
+  slideSpeed: 11.5,
+  // speed boost at the start of a slide
+  slideBoostCooldown: 0.8,
+  // stops repeated slides from stacking boosts
+  slideFriction: 6.5,
+  // speed lost per second
+  slideEndSpeed: 4,
+  // the slide ends below this speed
+  slideSteer: 1.2,
+  // turning rate while sliding, radians per second
+  slideBuffer: 0.15,
+  // slide pressed just before landing still counts
+  crouchSpeed: 2.8,
+  lowHeight: 1.1,
+  // collision height while sliding or crouching
+  radius: 0.32,
+  // collision box half-width
+  height: 1.75,
+  eyeHeight: 1.62,
+  mouseSensitivity: 23e-4,
+  cameraDistance: 3.6,
+  shoulderOffset: 0.45,
+  fov: 70,
+  spawn: [2.5, 0, 2.5],
+  dark: {
+    zones: 7,
+    // pitch-black areas, where only torches work
+    size: [5, 7],
+    // rooms per side
+    fade: 4
+    // metres over which the light dies away at the edges
+  },
+  torch: {
+    brightness: 42,
+    range: 26,
+    // metres
+    angle: 0.52,
+    // half-width of the beam, in radians
+    pressTime: 0.85,
+    // seconds for the whole reach-and-press
+    clickAt: 0.38
+    // when the button goes in
+  },
+  map: {
+    seed: 7,
+    // change this for a different layout
+    cells: 40,
+    // rooms per side (40 x 5 m = 200 m)
+    cellSize: 5,
+    ceiling: 3.6,
+    wallThickness: 0.3,
+    corridors: 32,
+    halls: 28,
+    crates: 0.035,
+    // chance of a box stack in a cell
+    deadLights: 0.12
+  },
+  hiding: {
+    count: 60,
+    // wardrobes around the map
+    spacing: 12,
+    // minimum gap between them, in metres
+    depth: 0.78,
+    enterTime: 0.6,
+    // seconds to climb in or out
+    lookTime: 3.5,
+    // how long it stares at the doors if it saw you get in
+    peekRange: 7,
+    // it can spot you peeking from this close, if facing you
+    spotTime: 0.6
+    // how long you can peek while it's looking
+  },
+  tasks: {
+    breakers: 3,
+    bottles: 4,
+    terminals: 2,
+    repairTime: 5,
+    // seconds of holding E per breaker
+    codeLength: 5,
+    minFromSpawn: 25,
+    // metres
+    spacing: 22,
+    // minimum gap between tasks
+    exitDistance: 60,
+    repairNoise: 22,
+    // how far away the monster hears it
+    completeNoise: 30
+  },
+  online: {
+    // The library that connects browsers to each other, and the name rooms are listed under
+    library: [
+      "https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js",
+      "https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"
+    ],
+    // tried if the first fails
+    prefix: "backrooms-coop-v1-",
+    version: 1,
+    // bump this if a change means old and new copies can't play together
+    joinTimeout: 15,
+    // seconds allowed for each try
+    joinTries: 3,
+    // a failed connection often works the next time
+    pingEvery: 2,
+    silence: 15
+    // give up on someone not heard from for this many seconds
+  },
+  net: {
+    maxPlayers: 4,
+    sendRate: 30,
+    // how often your browser reports where you are, per second
+    snapshotRate: 20,
+    // how often the server updates everyone, per second
+    delay: 0.1
+    // other players and the monster are drawn this far in the past, to stay smooth
+  },
+  colours: [16752430, 4171775, 5230970, 14703824],
+  // one shirt colour per player
+  monster: {
+    alwaysKnows: false,
+    // true = it hunts you from anywhere, like before
+    patrolSpeed: 2.8,
+    searchSpeed: 4.2,
+    sightRange: 22,
+    // shorter while you crouch
+    hearRange: 14,
+    // running and sliding
+    memory: 4,
+    // seconds it keeps tracking after losing you
+    spawnDistance: [28, 42],
+    // appears this far from you, somewhere random
+    speed: 6.2,
+    // between your walk and run speeds
+    startGrace: 7,
+    // head start at the beginning of a round
+    graceTime: 4,
+    // pause after it lets go of a victim
+    feastTime: 2,
+    // how long it holds on after the bite
+    switchRatio: 0.7,
+    // only changes target for someone this much closer
+    reach: 1.5,
+    // horizontal grab distance
+    reachUp: 2.4,
+    // can grab you this far above its feet
+    radius: 0.45,
+    height: 3,
+    holdDistance: 1.35,
+    liftHeight: 1.3,
+    // your feet height when held at its face
+    grabTime: 0.4,
+    liftTime: 1.3,
+    holdTime: 1.2,
+    killTime: 1.7,
+    // the whole bite
+    windupTime: 0.55,
+    // rears back with jaws open
+    lungeTime: 0.18,
+    // snaps forward onto your head
+    biteDistance: 0.85,
+    // you're pulled in this close
+    biteHeight: 0.9,
+    // your feet height during the bite
+    flingChance: 0.5,
+    // how often a catch ends with a throw instead of a bite
+    flingHoldTime: 0.6,
+    // it stares for less time before throwing
+    flingWind: 0.5,
+    // winds its arms back
+    flingAir: 0.95,
+    // seconds in the air
+    flingSettle: 0.55,
+    // skidding to a stop
+    flingDistance: 12
+    // how far it can throw you, if there's room
+  }
+};
+
+// shared/util.js
+var clamp01 = (v) => Math.max(0, Math.min(1, v));
+var lerp = (a, b, t) => a + (b - a) * t;
+var damp = (current, target, rate, dt) => lerp(current, target, 1 - Math.exp(-rate * dt));
+var mix = (a, b, t) => {
+  const o = {};
+  for (const k in a) o[k] = lerp(a[k], b[k], t);
+  return o;
+};
+var easeInOut = (k) => k * k * (3 - 2 * k);
+var angleDiff = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+var formatTime = (seconds2) => {
+  const s = Math.round(seconds2);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+function seededRandom(seed2) {
+  return () => {
+    seed2 = seed2 + 1831565813 | 0;
+    let t = Math.imul(seed2 ^ seed2 >>> 15, 1 | seed2);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// shared/map.js
+function generateMap() {
+  const MAP2 = CONFIG.map;
+  const HALF2 = MAP2.cells * MAP2.cellSize / 2;
+  const random2 = seededRandom(MAP2.seed);
+  const { cells: N2, cellSize: S2, ceiling: H, wallThickness: T2 } = MAP2;
+  const mid = N2 / 2;
+  for (let i = 0; i < (2600 + 9e3 + 1400) * 2; i++) random2();
+  const colliders = [], walls = [], props = [];
+  const addCollider = (min32, max32, global = false) => colliders.push({ min: min32, max: max32, global, stamp: 0 });
+  function solid(list, x0, y0, z0, x1, y1, z1, tileU = 2, tileV = H) {
+    addCollider([x0, y0, z0], [x1, y1, z1]);
+    list.push({ min: [x0, y0, z0], max: [x1, y1, z1], tileU, tileV });
+  }
+  function pickEdge() {
+    const r = random2();
+    return r < 0.42 ? "open" : r < 0.69 ? "wall" : r < 0.82 ? "door" : r < 0.95 ? "stub" : r < 0.975 ? "slide" : "hurdle";
+  }
+  const grid = (w, h) => Array.from({ length: w }, () => Array.from({ length: h }, pickEdge));
+  const across = grid(N2, N2 + 1), along = grid(N2 + 1, N2);
+  const randomInt = (a, b) => a + Math.floor(random2() * (b - a + 1));
+  const pillars = [];
+  for (let i = 0; i < MAP2.corridors; i++) {
+    const length = randomInt(5, 11), x = randomInt(1, N2 - length - 2), z = randomInt(1, N2 - length - 2);
+    const eastWest = random2() < 0.5;
+    for (let k = 0; k < length; k++) {
+      const door = k % 4 === 2 ? "door" : "wall";
+      if (eastWest) {
+        across[x + k][z] = "wall";
+        across[x + k][z + 1] = door;
+        if (k) along[x + k][z] = "open";
+      } else {
+        along[x][z + k] = "wall";
+        along[x + 1][z + k] = door;
+        if (k) across[x][z + k] = "open";
+      }
+    }
+  }
+  for (let i = 0; i < MAP2.halls; i++) {
+    const w = randomInt(2, 5), h = randomInt(2, 5), x = randomInt(1, N2 - w - 1), z = randomInt(1, N2 - h - 1);
+    for (let a = 0; a < w; a++) {
+      for (let c = 0; c < h; c++) {
+        if (a) along[x + a][z + c] = "open";
+        if (c) across[x + a][z + c] = "open";
+        if (a && c && random2() < 0.65) pillars.push([x + a, z + c]);
+      }
+    }
+  }
+  for (let a = -1; a <= 1; a++) {
+    for (let c = -1; c <= 1; c++) {
+      if (a > -1) along[mid + a][mid + c] = "open";
+      if (c > -1) across[mid + a][mid + c] = "open";
+    }
+  }
+  across[mid - 1][mid - 1] = "hurdle";
+  across[mid][mid - 1] = "slide";
+  across[mid + 1][mid - 1] = "door";
+  along[mid - 1][mid] = "wall";
+  for (let i = 0; i < N2; i++) across[i][0] = across[i][N2] = along[0][i] = along[N2][i] = "wall";
+  const parent = Array.from({ length: N2 * N2 }, (_, i) => i);
+  const find = (i) => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  const walkable = (e) => e === "open" || e === "door" || e === "stub";
+  const blocked = [];
+  for (let x = 0; x < N2; x++) {
+    for (let z = 0; z < N2; z++) {
+      for (const [list, ox, oz] of [[along, x - 1, z], [across, x, z - 1]]) {
+        if (ox < 0 || oz < 0) continue;
+        const a = x * N2 + z, b = ox * N2 + oz;
+        if (walkable(list[x][z])) parent[find(a)] = find(b);
+        else blocked.push({ list, x, z, a, b, order: random2() });
+      }
+    }
+  }
+  blocked.sort((p, q) => p.order - q.order);
+  for (const e of blocked) {
+    if (find(e.a) === find(e.b)) continue;
+    e.list[e.x][e.z] = "door";
+    parent[find(e.a)] = find(e.b);
+  }
+  function segment(alongX, startU, fixed, u0, u1, y0 = 0, y1 = H) {
+    const a = startU + u0 - (u0 === 0 ? T2 / 2 : 0), b = startU + u1 + (u1 === S2 ? T2 / 2 : 0);
+    if (alongX) solid(walls, a, y0, fixed - T2 / 2, b, y1, fixed + T2 / 2);
+    else solid(walls, fixed - T2 / 2, y0, a, fixed + T2 / 2, y1, b);
+  }
+  function edge(kind, alongX, startU, fixed) {
+    const part = (...args) => segment(alongX, startU, fixed, ...args);
+    if (kind === "wall") part(0, S2);
+    if (kind === "door") {
+      part(0, 1);
+      part(S2 - 1, S2);
+    }
+    if (kind === "stub") {
+      if (random2() < 0.5) part(0, S2 * 0.5);
+      else part(S2 * 0.5, S2);
+    }
+    if (kind === "slide") {
+      part(0, 1);
+      part(S2 - 1, S2);
+      part(1, S2 - 1, 1.2, H);
+    }
+    if (kind === "hurdle") {
+      part(0, 1);
+      part(S2 - 1, S2);
+      part(1, S2 - 1, 0, 0.9);
+    }
+  }
+  const world2 = (i) => -HALF2 + i * S2;
+  for (let x = 0; x <= N2; x++) {
+    for (let z = 0; z <= N2; z++) {
+      if (x < N2) edge(across[x][z], true, world2(x), world2(z));
+      if (z < N2) edge(along[x][z], false, world2(z), world2(x));
+    }
+  }
+  for (const [x, z] of pillars) solid(walls, world2(x) - 0.4, 0, world2(z) - 0.4, world2(x) + 0.4, H, world2(z) + 0.4);
+  const crated = /* @__PURE__ */ new Set();
+  for (let x = 0; x < N2; x++) {
+    for (let z = 0; z < N2; z++) {
+      if (random2() > MAP2.crates || Math.abs(x - mid) <= 1 && Math.abs(z - mid) <= 1) continue;
+      const cx = world2(x) + S2 / 2, cz = world2(z) + S2 / 2;
+      crated.add(x * N2 + z);
+      solid(props, cx - 0.5, 0, cz - 0.5, cx + 0.5, 1, cz + 0.5, 1, 1);
+    }
+  }
+  const hides = [];
+  const D = CONFIG.hiding.depth;
+  function addHide(x, z, nx, nz) {
+    const fx = world2(x) + S2 / 2 - nx * (S2 / 2 - T2 / 2), fz = world2(z) + S2 / 2 - nz * (S2 / 2 - T2 / 2);
+    const a = [fx - nz * 0.68, fz - nx * 0.68], b = [fx + nz * 0.68 + nx * D, fz + nx * 0.68 + nz * D];
+    addCollider([Math.min(a[0], b[0]), 0, Math.min(a[1], b[1])], [Math.max(a[0], b[0]), 2.4, Math.max(a[1], b[1])]);
+    hides.push({
+      index: hides.length,
+      pos: [fx, 0, fz],
+      n: [nx, nz],
+      point: (out, y = 0) => [fx + nx * out, y, fz + nz * out]
+      // a spot straight out from the wall
+    });
+  }
+  addHide(mid - 1, mid, 1, 0);
+  const candidates2 = [];
+  for (let x = 0; x < N2; x++) {
+    for (let z = 0; z < N2; z++) {
+      if (crated.has(x * N2 + z) || Math.abs(x - mid) <= 1 && Math.abs(z - mid) <= 1) continue;
+      for (const [edgeKind, nx, nz] of [[across[x][z], 0, 1], [across[x][z + 1], 0, -1], [along[x][z], 1, 0], [along[x + 1][z], -1, 0]]) {
+        if (edgeKind === "wall") candidates2.push({ x, z, nx, nz, order: random2() });
+      }
+    }
+  }
+  candidates2.sort((a, b) => a.order - b.order);
+  for (const c of candidates2) {
+    if (hides.length >= CONFIG.hiding.count) break;
+    const cx = world2(c.x) + S2 / 2, cz = world2(c.z) + S2 / 2;
+    if (hides.every((h) => Math.hypot(h.pos[0] - cx, h.pos[2] - cz) >= CONFIG.hiding.spacing)) addHide(c.x, c.z, c.nx, c.nz);
+  }
+  addCollider([-HALF2 - 1, -1, -HALF2 - 1], [HALF2 + 1, 0, HALF2 + 1], true);
+  addCollider([-HALF2 - 1, H, -HALF2 - 1], [HALF2 + 1, H + 1, HALF2 + 1], true);
+  const lamps = [], panels = [];
+  for (let x = 0; x < N2; x++) {
+    for (let z = 0; z < N2; z++) {
+      const cx = world2(x) + S2 / 2, cz = world2(z) + S2 / 2;
+      const nearSpawn = Math.abs(x - mid) <= 1 && Math.abs(z - mid) <= 1;
+      if (!nearSpawn && random2() < MAP2.deadLights) continue;
+      const flicker = !nearSpawn && random2() < 0.06;
+      panels.push({ x: cx, z: cz, flicker });
+      if ((x + z) % 2 === 0) lamps.push({ x: cx, z: cz, flicker });
+    }
+  }
+  return { colliders, walls, props, hides, lamps, panels };
+}
+
+// shared/world.js
+var { min, max } = Math;
+var EPS = 1e-5;
+function createWorld() {
+  const map = generateMap();
+  const { colliders, hides } = map;
+  const HALF2 = CONFIG.map.cells * CONFIG.map.cellSize / 2;
+  const BUCKET = 4;
+  const buckets = /* @__PURE__ */ new Map();
+  const everywhere = colliders.filter((b) => b.global);
+  for (const b of colliders) {
+    if (b.global) continue;
+    for (let i = Math.floor(b.min[0] / BUCKET); i <= Math.floor(b.max[0] / BUCKET); i++) {
+      for (let k = Math.floor(b.min[2] / BUCKET); k <= Math.floor(b.max[2] / BUCKET); k++) {
+        const key = i * 1e4 + k;
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(b);
+      }
+    }
+  }
+  let queryStamp = 0;
+  function near(x0, x1, z0, z1) {
+    const found = [...everywhere];
+    queryStamp++;
+    for (let i = Math.floor(x0 / BUCKET); i <= Math.floor(x1 / BUCKET); i++) {
+      for (let k = Math.floor(z0 / BUCKET); k <= Math.floor(z1 / BUCKET); k++) {
+        for (const b of buckets.get(i * 1e4 + k) || []) {
+          if (b.stamp !== queryStamp) {
+            b.stamp = queryStamp;
+            found.push(b);
+          }
+        }
+      }
+    }
+    return found;
+  }
+  function overlaps(p, h = CONFIG.height) {
+    const r = CONFIG.radius;
+    return near(p[0] - r, p[0] + r, p[2] - r, p[2] + r).filter((b) => p[0] + r > b.min[0] + EPS && p[0] - r < b.max[0] - EPS && p[1] + h > b.min[1] + EPS && p[1] < b.max[1] - EPS && p[2] + r > b.min[2] + EPS && p[2] - r < b.max[2] - EPS);
+  }
+  function raycast(origin, dir, maxDist, pad = 0.2) {
+    let nearest = maxDist;
+    const ex = origin[0] + dir[0] * maxDist, ez = origin[2] + dir[2] * maxDist;
+    const boxes = near(min(origin[0], ex) - pad, max(origin[0], ex) + pad, min(origin[2], ez) - pad, max(origin[2], ez) + pad);
+    for (const b of boxes) {
+      let tMin = 0, tMax = nearest;
+      for (let i = 0; i < 3; i++) {
+        const inv = 1 / (dir[i] || 1e-9);
+        let t0 = (b.min[i] - pad - origin[i]) * inv;
+        let t1 = (b.max[i] + pad - origin[i]) * inv;
+        if (t0 > t1) [t0, t1] = [t1, t0];
+        tMin = max(tMin, t0);
+        tMax = min(tMax, t1);
+      }
+      if (tMin <= tMax) nearest = tMin;
+    }
+    return nearest;
+  }
+  function clearLine(from, to) {
+    const d = to.map((v, i) => v - from[i]);
+    const len = Math.hypot(...d);
+    return len < 1e-6 || raycast(from, d.map((v) => v / len), len, 0) >= len - 0.05;
+  }
+  function findWardrobe(pos, slack = 0) {
+    return hides.find((h) => {
+      const dx = pos[0] - h.pos[0], dz = pos[2] - h.pos[2];
+      const out = dx * h.n[0] + dz * h.n[1], side = dx * h.n[1] - dz * h.n[0];
+      return out >= CONFIG.hiding.depth - slack && out <= CONFIG.hiding.depth + 1.1 + slack && Math.abs(side) <= 0.85 + slack;
+    }) || null;
+  }
+  return { map, colliders, everywhere, hides, HALF: HALF2, near, overlaps, raycast, clearLine, findWardrobe };
+}
+
+// shared/tasks.js
+var T = CONFIG.tasks;
+var KINDS = {
+  power: { label: "Restore power", count: T.breakers, color: "#ff9f2e" },
+  water: { label: "Collect almond water", count: T.bottles, color: "#8fd8ff" },
+  terminal: { label: "Reboot terminals", count: T.terminals, color: "#4d7dff" },
+  exit: { label: "Escape through the exit", count: 1, color: "#37ff6a" }
+};
+var isUnlocked = (items) => items.every((i) => i.kind === "exit" || i.done);
+function itemInReach(items, pos, grounded) {
+  const [x, y, z] = pos;
+  if (y > 0.5 || !grounded) return null;
+  return items.find((i) => {
+    if (i.done) return false;
+    const dx = x - i.pos[0], dz = z - i.pos[2];
+    if (Math.hypot(dx, dz) > (i.kind === "water" ? 1.3 : 1.5)) return false;
+    return i.kind === "water" || dx * i.facing[0] + dz * i.facing[1] > 0;
+  }) || null;
+}
+
+// shared/hold.js
+var { sin, cos, max: max2, atan2, PI } = Math;
+var flingTotal = () => CONFIG.monster.flingWind + CONFIG.monster.flingAir + CONFIG.monster.flingSettle;
+var flinging = (m) => m.kind === "fling" && (m.phase === "fling" || m.phase === "dead");
+function biteState(m) {
+  const M = CONFIG.monster;
+  const t = m.kind === "fling" ? 0 : m.phase === "kill" ? m.time : m.phase === "dead" ? M.killTime : 0;
+  const lunge = easeInOut(clamp01((t - M.windupTime) / M.lungeTime));
+  return {
+    lunge,
+    rear: easeInOut(clamp01(t / (M.windupTime * 0.7))) * (1 - lunge),
+    pull: easeInOut(clamp01((t - M.windupTime * 0.4) / (M.windupTime * 0.6 + M.lungeTime))),
+    close: clamp01((t - M.windupTime - M.lungeTime) / 0.09),
+    since: max2(0, t - M.windupTime - M.lungeTime)
+    // seconds since contact
+  };
+}
+function holdPose(m, from) {
+  const M = CONFIG.monster;
+  if (flinging(m)) return flingPose(m);
+  const fx = sin(m.heading), fz = cos(m.heading);
+  const lift = m.phase === "grab" ? 0 : m.phase === "lift" ? easeInOut(clamp01(m.time / M.liftTime)) : 1;
+  const pull = m.phase === "grab" ? easeInOut(clamp01(m.time / M.grabTime)) : 1;
+  const bite = biteState(m);
+  const reach = lerp(M.holdDistance, M.biteDistance, bite.pull);
+  const top = m.pos[1] + lerp(M.liftHeight, M.biteHeight, bite.pull);
+  const shake = bite.since > 0 && m.phase === "kill" ? sin(bite.since * 24) * 0.07 * (1 - bite.since) : 0;
+  const hx = m.pos[0] + fx * reach + fz * shake, hz = m.pos[2] + fz * reach - fx * shake;
+  const groundY = lerp(from[1], m.pos[1], pull);
+  const pos = [lerp(from[0], hx, pull), lerp(groundY, top, lift), lerp(from[2], hz, pull)];
+  return { pos, heading: atan2(m.pos[0] - pos[0], m.pos[2] - pos[2]), tilt: 0, centre: [pos[0], pos[1] + 0.9, pos[2]], air: 0 };
+}
+function flingPose(m) {
+  const M = CONFIG.monster, fx = sin(m.heading), fz = cos(m.heading);
+  const t = m.phase === "dead" ? flingTotal() : m.time;
+  const wind = easeInOut(clamp01(t / M.flingWind));
+  const start = [m.pos[0] + fx * (M.holdDistance - 0.5 * wind), m.pos[1] + M.liftHeight + 0.35 * wind, m.pos[2] + fz * (M.holdDistance - 0.5 * wind)];
+  const end = m.to;
+  const flight = clamp01((t - M.flingWind) / M.flingAir);
+  const skid = easeOut(clamp01((t - M.flingWind - M.flingAir) / M.flingSettle));
+  const landing = [lerp(start[0], end[0], 0.86), 0.5, lerp(start[2], end[2], 0.86)];
+  let c;
+  if (t < M.flingWind + M.flingAir) {
+    const k = flight;
+    c = [lerp(start[0] + 0, landing[0], k), lerp(start[1] + 0.9, landing[1], k) + 1.4 * k * (1 - k), lerp(start[2], landing[2], k)];
+    if (t < M.flingWind) c = [start[0], start[1] + 0.9, start[2]];
+  } else {
+    c = [lerp(landing[0], end[0], skid), lerp(landing[1], 0.28, skid) + 0.12 * sin(skid * PI), lerp(landing[2], end[2], skid)];
+  }
+  const tilt = t < M.flingWind ? 0.35 * wind : lerp(0.35, -PI / 2 - 2 * PI, easeOut(flight));
+  const heading = atan2(m.pos[0] - start[0], m.pos[2] - start[2]);
+  const hx = sin(heading), hz = cos(heading);
+  const lift = 0.9;
+  const pos = [c[0] - lift * sin(tilt) * hx, c[1] - lift * cos(tilt), c[2] - lift * sin(tilt) * hz];
+  return { pos, heading, tilt, centre: c, air: t >= M.flingWind && t < M.flingWind + M.flingAir ? 1 : 0 };
+}
+var easeOut = (k) => 1 - (1 - k) * (1 - k);
+
+// public/client/scene.js
+import * as THREE2 from "three";
+
+// public/client/dark-shaders.js
+import * as THREE from "three";
+
+// shared/dark.js
+var { cells: N, cellSize: S, seed } = CONFIG.map;
+var HALF = N * S / 2;
+function makeDarkZones() {
+  const random2 = seededRandom(seed + 101);
+  const between = (a, b) => a + Math.floor(random2() * (b - a + 1));
+  const mid = N / 2, [small, big] = CONFIG.dark.size;
+  const found = [[mid - 3, mid - 10, 7, 7]];
+  for (let i = 0; found.length < CONFIG.dark.zones && i < 600; i++) {
+    const w = between(small, big), d = between(small, big), x = between(1, N - w - 1), z = between(1, N - d - 1);
+    const nearStart = x < mid + 5 && x + w > mid - 4 && z < mid + 5 && z + d > mid - 4;
+    const crowded = found.some(([a, b, c, e]) => x < a + c + 2 && a < x + w + 2 && z < b + e + 2 && b < z + d + 2);
+    if (!nearStart && !crowded) found.push([x, z, w, d]);
+  }
+  return found.map(([x, z, w, d]) => [-HALF + x * S, -HALF + z * S, -HALF + (x + w) * S, -HALF + (z + d) * S]);
+}
+var darkZones = makeDarkZones();
+function darkAt(x, z) {
+  let dark = 0;
+  for (const [x0, z0, x1, z1] of darkZones) {
+    const k = Math.max(0, Math.min(1, Math.min(x - x0, x1 - x, z - z0, z1 - z) / CONFIG.dark.fade));
+    dark = Math.max(dark, k * k * (3 - 2 * k));
+  }
+  return dark;
+}
+
+// public/client/dark-shaders.js
+function darkenShaders() {
+  const chunks = THREE.ShaderChunk, n = (v) => v.toFixed(2);
+  const change = (name, find, replacement) => {
+    if (!chunks[name].includes(find)) throw new Error(`Cannot add darkness: ${name} has changed`);
+    chunks[name] = chunks[name].replace(find, replacement);
+  };
+  chunks.fog_pars_vertex += "\nvarying vec3 vDarkPos;\n";
+  chunks.fog_vertex += "\nvDarkPos = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz);\n";
+  chunks.fog_pars_fragment += `
+varying vec3 vDarkPos;
+#ifdef SELF_LAMP
+  uniform vec3 selfLamp;
+#endif
+float darkZone(vec2 p, vec2 low, vec2 high) {
+  vec2 d = min(p - low, high - p);
+  return smoothstep(0.0, ${n(CONFIG.dark.fade)}, min(d.x, d.y));
+}
+// 1 in normal light, 0 in pitch black. Measured just in front of the surface,
+// so each side of a wall matches the room it faces.
+float litHere() {
+  vec3 face = normalize(cross(dFdx(vDarkPos), dFdy(vDarkPos)));
+  vec2 p = vDarkPos.xz + face.xz * 0.45;
+  float dark = 0.0;
+${darkZones.map(([a, b, c, d]) => `  dark = max(dark, darkZone(p, vec2(${n(a)}, ${n(b)}), vec2(${n(c)}, ${n(d)})));`).join("\n")}
+  return 1.0 - dark;
+}
+#ifdef DARK_CEILING
+  #define ROOM_LIGHT 0.0
+#else
+  #define ROOM_LIGHT darkLit
+#endif
+`;
+  chunks.lights_fragment_begin = "float darkLit = litHere();\n" + chunks.lights_fragment_begin;
+  for (const call of [
+    "getPointLightInfo( pointLight, geometryPosition, directLight );",
+    "getDirectionalLightInfo( directionalLight, directLight );"
+  ]) {
+    change("lights_fragment_begin", call, `${call}
+		directLight.color *= ROOM_LIGHT;`);
+  }
+  const spot = "getSpotLightInfo( spotLight, geometryPosition, directLight );";
+  change(
+    "lights_fragment_begin",
+    spot,
+    `${spot}
+#ifdef SELF_LAMP
+		directLight.color *= distance( spotLight.position, selfLamp ) < 0.06 ? 0.0 : 0.3;
+#endif`
+  );
+  change("lights_fragment_begin", "irradiance += getHemisphereLightIrradiance(", "irradiance += darkLit * getHemisphereLightIrradiance(");
+  change("fog_fragment", "fogColor, fogFactor", "fogColor * litHere(), fogFactor");
+  chunks.opaque_fragment = `
+#ifdef DARK_CEILING
+  outgoingLight = diffuseColor.rgb * litHere() + reflectedLight.directDiffuse;
+#endif
+` + chunks.opaque_fragment;
+}
+
+// public/client/scene.js
+darkenShaders();
+var renderer = new THREE2.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE2.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+var canvas = renderer.domElement;
+var scene = new THREE2.Scene();
+scene.background = new THREE2.Color(7036204);
+scene.fog = new THREE2.Fog(7036204, 10, 48);
+var camera = new THREE2.PerspectiveCamera(CONFIG.fov, innerWidth / innerHeight, 0.08, 200);
+camera.rotation.order = "YXZ";
+scene.add(new THREE2.HemisphereLight(16775392, 11576440, 2.2));
+var sun = new THREE2.DirectionalLight(16773572, 0.7);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 20 });
+sun.shadow.bias = -5e-4;
+sun.shadow.normalBias = 0.02;
+
+// public/client/level.js
+import * as THREE3 from "three";
+var MAP = CONFIG.map;
+function meshBuilder() {
+  const position = [], normal = [], uv = [], index = [];
+  return {
+    quad(corners, n, uvs) {
+      const first = position.length / 3;
+      corners.forEach((c, i) => {
+        position.push(...c);
+        normal.push(...n);
+        uv.push(...uvs[i]);
+      });
+      index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    },
+    // All faces of a box. Textures are mapped in world units so neighbours line up.
+    box([x0, y0, z0], [x1, y1, z1], tileU, tileV) {
+      const face = (c, n, u, v) => this.quad(c, n, c.map((p) => [p[u] / tileU, p[v] / tileV]));
+      face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [1, 0, 0], 2, 1);
+      face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0], 2, 1);
+      face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1], 0, 1);
+      face([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], [0, 0, -1], 0, 1);
+      if (y1 < MAP.ceiling) face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [0, 1, 0], 0, 2);
+      if (y0 > 0) face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0], 0, 2);
+    },
+    geometry() {
+      const g = new THREE3.BufferGeometry();
+      g.setAttribute("position", new THREE3.Float32BufferAttribute(position, 3));
+      g.setAttribute("normal", new THREE3.Float32BufferAttribute(normal, 3));
+      g.setAttribute("uv", new THREE3.Float32BufferAttribute(uv, 2));
+      g.setIndex(index);
+      return g;
+    },
+    build(material, { receiveShadow = false, castShadow = false } = {}) {
+      const mesh = new THREE3.Mesh(this.geometry(), material);
+      mesh.receiveShadow = receiveShadow;
+      mesh.castShadow = castShadow;
+      scene.add(mesh);
+      return mesh;
+    }
+  };
+}
+function canvasTexture(size, draw) {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  draw(c.getContext("2d"), size);
+  const t = new THREE3.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE3.RepeatWrapping;
+  t.colorSpace = THREE3.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+function speckle(g, size, count, colors, random2, dot = 2) {
+  for (let i = 0; i < count; i++) {
+    g.fillStyle = colors[i % colors.length];
+    g.fillRect(random2() * size, random2() * size, dot, dot);
+  }
+}
+function buildLevel({ map, hides, HALF: HALF2 }) {
+  const { ceiling: H } = MAP;
+  const random2 = seededRandom(MAP.seed);
+  const wallpaper = canvasTexture(512, (g, s) => {
+    g.fillStyle = "#cdb75c";
+    g.fillRect(0, 0, s, s);
+    for (let x = 0; x < s; x += 32) {
+      g.fillStyle = "#c2aa4f";
+      g.fillRect(x, 0, 10, s);
+      g.fillStyle = "#d8c46d";
+      g.fillRect(x + 20, 0, 2, s);
+    }
+    speckle(g, s, 2600, ["rgba(110,90,25,.16)", "rgba(255,240,170,.14)"], random2, 3);
+    g.fillStyle = "#8d7a3c";
+    g.fillRect(0, s - 20, s, 20);
+  });
+  const carpet = canvasTexture(256, (g, s) => {
+    g.fillStyle = "#8f7c46";
+    g.fillRect(0, 0, s, s);
+    speckle(g, s, 9e3, ["#7b6a39", "#a08d55", "#6f5f33", "#968450"], random2);
+  });
+  const tiles = canvasTexture(256, (g, s) => {
+    g.fillStyle = "#c9c096";
+    g.fillRect(0, 0, s, s);
+    speckle(g, s, 1400, ["#b5ac82", "#d6cea6"], random2);
+    g.strokeStyle = "#8f8764";
+    g.lineWidth = 5;
+    g.strokeRect(0, 0, s, s);
+  });
+  const walls = meshBuilder(), props = meshBuilder(), floor = meshBuilder(), roof = meshBuilder();
+  const panels = meshBuilder(), flickering = meshBuilder();
+  for (const b of map.walls) walls.box(b.min, b.max, b.tileU, b.tileV);
+  for (const b of map.props) props.box(b.min, b.max, b.tileU, b.tileV);
+  const D = CONFIG.hiding.depth;
+  const wood = new THREE3.MeshStandardMaterial({ color: 7029279, roughness: 0.85 });
+  const doorWood = new THREE3.MeshStandardMaterial({ color: 8409642, roughness: 0.8 });
+  const shape = (boxes) => {
+    const builder = meshBuilder();
+    for (const [x0, x1, y0, y1, z0, z1] of boxes) builder.box([x0, y0, z0], [x1, y1, z1], 1, 1);
+    return builder.geometry();
+  };
+  const body = shape([
+    [-0.66, 0.66, 0, 2.3, 0, 0.04],
+    // back
+    [-0.66, -0.6, 0, 2.3, 0.04, D],
+    [0.6, 0.66, 0, 2.3, 0.04, D],
+    // sides
+    [-0.6, 0.6, 0.01, 0.07, 0.04, D],
+    // base
+    [-0.68, 0.68, 2.3, 2.4, 0.01, D + 0.02]
+    // top
+  ]);
+  const door = (side) => {
+    const span = (x0, x1, y0, y1) => [Math.min(-side * x0, -side * x1), Math.max(-side * x0, -side * x1), y0, y1, -0.04, 0];
+    const parts = [
+      span(0, 0.585, 0.07, 1.27),
+      span(0, 0.585, 1.84, 2.3),
+      // solid lower and upper panels
+      span(0, 0.07, 1.27, 1.84),
+      span(0.52, 0.585, 1.27, 1.84),
+      // frame around the slats
+      span(0.47, 0.51, 1, 1.18)
+    ];
+    parts[4][4] = 0;
+    parts[4][5] = 0.04;
+    for (let y = 1.315; y < 1.82; y += 0.095) parts.push(span(0.07, 0.52, y, y + 0.05));
+    return shape(parts);
+  };
+  const doorShapes = [door(-1), door(1)];
+  const doorPairs = hides.map((h) => {
+    const group = new THREE3.Group();
+    group.position.set(h.pos[0], 0, h.pos[2]);
+    group.rotation.y = Math.atan2(h.n[0], h.n[1]);
+    scene.add(group);
+    const mesh = (geometry, material, parent) => {
+      const m = new THREE3.Mesh(geometry, material);
+      m.castShadow = m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    };
+    mesh(body, wood, group);
+    return [-1, 1].map((side, i) => {
+      const leaf = mesh(doorShapes[i], doorWood, group);
+      leaf.position.set(side * 0.6, 0, D);
+      return leaf;
+    });
+  });
+  const angles = hides.map(() => 0);
+  function setDoor(index, angle2) {
+    angles[index] = angle2;
+    doorPairs[index][0].rotation.y = -angle2;
+    doorPairs[index][1].rotation.y = angle2;
+  }
+  const sheet = (builder, y, ny, tile) => {
+    const c = ny > 0 ? [[-HALF2, y, HALF2], [HALF2, y, HALF2], [HALF2, y, -HALF2], [-HALF2, y, -HALF2]] : [[-HALF2, y, -HALF2], [HALF2, y, -HALF2], [HALF2, y, HALF2], [-HALF2, y, HALF2]];
+    builder.quad(c, [0, ny, 0], c.map((p) => [p[0] / tile, p[2] / tile]));
+  };
+  sheet(floor, 0, 1, 3);
+  sheet(roof, H, -1, 1.2);
+  for (const lamp of map.panels) {
+    if (darkAt(lamp.x, lamp.z) > 0) continue;
+    const y = H - 0.01, w = 0.75, d = 0.375, { x: cx, z: cz } = lamp;
+    (lamp.flicker ? flickering : panels).quad(
+      [[cx - w, y, cz - d], [cx + w, y, cz - d], [cx + w, y, cz + d], [cx - w, y, cz + d]],
+      [0, -1, 0],
+      [[0, 0], [1, 0], [1, 1], [0, 1]]
+    );
+  }
+  const matte = (map2) => new THREE3.MeshStandardMaterial({ map: map2, roughness: 0.95 });
+  walls.build(matte(wallpaper), { receiveShadow: true, castShadow: true });
+  props.build(new THREE3.MeshStandardMaterial({ color: 10187840, roughness: 0.9 }), { receiveShadow: true, castShadow: true });
+  floor.build(matte(carpet), { receiveShadow: true });
+  const ceiling = new THREE3.MeshStandardMaterial({ map: tiles, color: 12170394, roughness: 1 });
+  ceiling.defines = { ...ceiling.defines, DARK_CEILING: "" };
+  roof.build(ceiling, { receiveShadow: true });
+  panels.build(new THREE3.MeshBasicMaterial({ color: 16776162 }));
+  const flickerMaterial = new THREE3.MeshBasicMaterial({ color: 16776162 });
+  flickering.build(flickerMaterial);
+  const lightPool = Array.from({ length: 10 }, () => {
+    const light = new THREE3.PointLight(16773304, 0, 14, 1.4);
+    scene.add(light);
+    return light;
+  });
+  function updateLights(p, time) {
+    const flicker = Math.sin(time * 37) + Math.sin(time * 23.7) > -0.6 ? 1 : 0.25;
+    flickerMaterial.color.setHex(flicker === 1 ? 16776162 : 7827535);
+    const range = 16, close = [];
+    for (const lamp of map.lamps) {
+      if (darkAt(lamp.x, lamp.z) > 0) continue;
+      const d = Math.hypot(lamp.x - p[0], lamp.z - p[2]);
+      if (d < range) close.push({ lamp, d });
+    }
+    close.sort((a, b) => a.d - b.d);
+    lightPool.forEach((light, i) => {
+      const c = close[i];
+      if (!c) {
+        light.intensity = 0;
+        return;
+      }
+      light.position.set(c.lamp.x, MAP.ceiling - 0.35, c.lamp.z);
+      light.intensity = 6.5 * Math.min(1, (range - c.d) / 4) * (c.lamp.flicker ? flicker : 1);
+    });
+    sun.position.set(p[0] + 1.5, 9, p[2] + 1);
+    sun.target.position.set(p[0], 0, p[2]);
+  }
+  return { setDoor, doorAngle: (i) => angles[i], updateLights };
+}
+
+// public/client/characters.js
+import * as THREE4 from "three";
+var { sin: sin2, cos: cos2, max: max3, min: min2, PI: PI2 } = Math;
+function createCharacter(colour = 16752430) {
+  const mat = (c) => new THREE4.MeshStandardMaterial({ color: c, roughness: 0.7 });
+  const skin = mat(15185039), shirt = mat(colour), pants = mat(3097186), shoe = mat(2106411);
+  function part(parent, w, h, d, material, x = 0, y = 0, z = 0) {
+    const m = new THREE4.Mesh(new THREE4.BoxGeometry(w, h, d), material);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    parent.add(m);
+    return m;
+  }
+  function joint(parent, x, y, z) {
+    const g = new THREE4.Group();
+    g.position.set(x, y, z);
+    parent.add(g);
+    return g;
+  }
+  const root = new THREE4.Group();
+  const hips = joint(root, 0, 0.92, 0);
+  part(hips, 0.36, 0.18, 0.22, pants);
+  const spine = joint(hips, 0, 0.06, 0);
+  part(spine, 0.46, 0.55, 0.25, shirt, 0, 0.3, 0);
+  const head = joint(spine, 0, 0.6, 0);
+  part(head, 0.3, 0.3, 0.3, skin, 0, 0.17, 0);
+  part(head, 0.05, 0.05, 0.02, shoe, -0.07, 0.2, 0.155);
+  part(head, 0.05, 0.05, 0.02, shoe, 0.07, 0.2, 0.155);
+  function arm(side) {
+    const shoulder = joint(spine, side * 0.3, 0.52, 0);
+    part(shoulder, 0.13, 0.32, 0.14, shirt, 0, -0.13, 0);
+    const elbow = joint(shoulder, 0, -0.3, 0);
+    part(elbow, 0.11, 0.3, 0.12, skin, 0, -0.14, 0);
+    return { shoulder, elbow };
+  }
+  function leg(side) {
+    const thigh = joint(hips, side * 0.11, -0.02, 0);
+    part(thigh, 0.17, 0.45, 0.19, pants, 0, -0.21, 0);
+    const knee = joint(thigh, 0, -0.44, 0);
+    part(knee, 0.15, 0.4, 0.16, pants, 0, -0.19, 0);
+    part(knee, 0.17, 0.1, 0.28, shoe, 0, -0.41, 0.05);
+    return { thigh, knee };
+  }
+  return { root, hips, spine, head, armL: arm(1), armR: arm(-1), legL: leg(1), legR: leg(-1) };
+}
+var ANIMATIONS = {
+  idle(t) {
+    const b = sin2(t * 2);
+    return {
+      hipY: b * 8e-3,
+      lean: 0.02 + b * 0.012,
+      twist: 0,
+      headX: -b * 0.015,
+      shLx: b * 0.03,
+      shRx: b * 0.03,
+      shLz: 0.07 + b * 0.015,
+      shRz: -0.07 - b * 0.015,
+      elL: -0.12,
+      elR: -0.12,
+      thL: 0,
+      thR: 0,
+      knL: 0.02,
+      knR: 0.02
+    };
+  },
+  walk(t, p) {
+    const s = sin2(p), c = cos2(p);
+    return {
+      hipY: -0.045 * s * s,
+      lean: 0.06,
+      twist: 0.09 * s,
+      headX: -0.03,
+      shLx: 0.45 * s,
+      shRx: -0.45 * s,
+      shLz: 0.08,
+      shRz: -0.08,
+      elL: -0.3 + 0.15 * s,
+      elR: -0.3 - 0.15 * s,
+      thL: -0.52 * s,
+      thR: 0.52 * s,
+      knL: 0.08 + 0.75 * max3(0, c),
+      knR: 0.08 + 0.75 * max3(0, -c)
+    };
+  },
+  run(t, p) {
+    const s = sin2(p), c = cos2(p);
+    return {
+      hipY: -0.07 + 0.09 * c * c,
+      lean: 0.27,
+      twist: 0.16 * s,
+      headX: -0.16,
+      shLx: 1 * s,
+      shRx: -1 * s,
+      shLz: 0.13,
+      shRz: -0.13,
+      elL: -1.45 + 0.25 * s,
+      elR: -1.45 - 0.25 * s,
+      thL: -0.25 - 0.85 * s,
+      thR: -0.25 + 0.85 * s,
+      knL: 0.35 + 1.35 * max3(0, c),
+      knR: 0.35 + 1.35 * max3(0, -c)
+    };
+  },
+  // m goes from 0 (still) to 1 (moving)
+  crouch(t, p, m) {
+    const s = sin2(p) * m, c = cos2(p), b = sin2(t * 2) * 0.01;
+    return {
+      hipY: -0.46 + b,
+      lean: 1,
+      twist: 0.08 * s,
+      headX: -0.8,
+      shLx: -0.9 + 0.35 * s,
+      shRx: -0.9 - 0.35 * s,
+      shLz: 0.18,
+      shRz: -0.18,
+      elL: -0.8,
+      elR: -0.8,
+      thL: -1.5 - 0.35 * s,
+      thR: -1.5 + 0.35 * s,
+      knL: 2.5 + 0.2 * max3(0, c) * m,
+      knR: 2.5 + 0.2 * max3(0, -c) * m
+    };
+  },
+  slide(t) {
+    const shake = sin2(t * 30) * 0.012;
+    return {
+      hipY: -0.58 + shake,
+      lean: -0.85,
+      twist: 0,
+      headX: 0.65,
+      shLx: 1.4,
+      shRx: -0.35,
+      shLz: 0.45,
+      shRz: -0.55,
+      elL: -0.15,
+      elR: -0.7,
+      thL: -1.45,
+      thR: -2,
+      knL: 0.1,
+      knR: 2
+    };
+  },
+  // In the monster's grip: s is how hard they struggle (0 = limp)
+  held(t, s) {
+    const a = sin2(t * 13) * s, b = sin2(t * 10 + 1.5) * s;
+    return {
+      hipY: 0,
+      lean: -0.05 * s,
+      twist: 0.25 * b,
+      headX: -0.15 * s,
+      shLx: -0.5 * s + 0.6 * a,
+      shRx: -0.5 * s - 0.6 * a,
+      shLz: 0.08 + 0.8 * s,
+      shRz: -0.08 - 0.8 * s,
+      elL: -0.15 - 0.9 * s,
+      elR: -0.15 - 0.9 * s,
+      thL: -0.25 * s + 0.65 * b,
+      thR: -0.25 * s - 0.65 * b,
+      knL: 0.12 + 0.7 * s + 0.4 * a,
+      knR: 0.12 + 0.7 * s - 0.4 * a
+    };
+  },
+  // side is +1 with the wall on the character's left, -1 with it on the right
+  wallRun(t, p, side) {
+    const pose = ANIMATIONS.run(t, p);
+    Object.assign(pose, { lean: 0.18, twist: pose.twist * 0.4, headX: -0.1 });
+    if (side > 0) Object.assign(pose, { shLx: -0.35, shLz: 0.5, elL: -0.2, shRz: -0.7 });
+    else Object.assign(pose, { shRx: -0.35, shRz: -0.5, elR: -0.2, shLz: 0.7 });
+    return pose;
+  },
+  // k goes from 0 (rising) to 1 (falling)
+  jump(k) {
+    const up = {
+      hipY: 0.02,
+      lean: 0.12,
+      twist: 0,
+      headX: -0.1,
+      shLx: -2.3,
+      shRx: 0.5,
+      shLz: 0.2,
+      shRz: -0.25,
+      elL: -0.5,
+      elR: -0.9,
+      thL: -1.15,
+      thR: 0.2,
+      knL: 1.45,
+      knR: 0.55
+    };
+    const down = {
+      hipY: 0,
+      lean: 0.05,
+      twist: 0,
+      headX: 0.12,
+      shLx: -0.5,
+      shRx: -0.5,
+      shLz: 1.15,
+      shRz: -1.15,
+      elL: -0.45,
+      elR: -0.45,
+      thL: -0.45,
+      thR: -0.15,
+      knL: 0.55,
+      knR: 0.35
+    };
+    return mix(up, down, k);
+  }
+};
+function createAnimator(rig, overlay) {
+  let time = 0, phase = 0, moveW = 0, runW = 0, airW = 0, crouch = 0, wallW = 0, wallSide = 1, duckW = 0, slideW = 0;
+  let current = ANIMATIONS.idle(0);
+  function apply(pose, dip) {
+    current = pose;
+    rig.hips.position.y = 0.92 + pose.hipY - dip * 0.22;
+    rig.hips.rotation.y = pose.twist * 0.5;
+    rig.spine.rotation.set(pose.lean + dip * 0.3, -pose.twist, 0);
+    rig.head.rotation.x = pose.headX;
+    rig.armL.shoulder.rotation.set(pose.shLx, 0, pose.shLz);
+    rig.armR.shoulder.rotation.set(pose.shRx, 0, pose.shRz);
+    rig.armL.elbow.rotation.x = pose.elL;
+    rig.armR.elbow.rotation.x = pose.elR;
+    rig.legL.thigh.rotation.x = pose.thL - dip * 0.7;
+    rig.legR.thigh.rotation.x = pose.thR - dip * 0.7;
+    rig.legL.knee.rotation.x = pose.knL + dip * 1.3;
+    rig.legR.knee.rotation.x = pose.knR + dip * 1.3;
+    overlay?.(rig, pose);
+  }
+  return {
+    held(dt, struggle) {
+      time += dt;
+      moveW = runW = airW = wallW = duckW = slideW = crouch = 0;
+      apply(mix(current, ANIMATIONS.held(time, struggle), 1 - Math.exp(-12 * dt)), 0);
+    },
+    land(impact) {
+      crouch = min2(1, impact / 10);
+    },
+    update(dt, speed, grounded, vy, airTime, side = 0, low = false, sliding = false) {
+      time += dt;
+      const airborne = !grounded && (airTime > 0.08 || vy > 1);
+      moveW = damp(moveW, clamp01(speed / CONFIG.walkSpeed), 12, dt);
+      runW = damp(runW, clamp01((speed - CONFIG.walkSpeed) / (CONFIG.runSpeed - CONFIG.walkSpeed)), 8, dt);
+      airW = damp(airW, airborne ? 1 : 0, airborne ? 14 : 18, dt);
+      crouch = damp(crouch, 0, 9, dt);
+      if (side) wallSide = side;
+      wallW = damp(wallW, side ? 1 : 0, 14, dt);
+      duckW = damp(duckW, low && !sliding ? 1 : 0, 14, dt);
+      slideW = damp(slideW, sliding ? 1 : 0, 16, dt);
+      const stride = lerp(lerp(2.1, 3.7, runW), 1.4, duckW);
+      if (grounded || side) phase = (phase + speed * dt / stride * PI2 * 2) % (PI2 * 2);
+      let pose = mix(ANIMATIONS.walk(time, phase), ANIMATIONS.run(time, phase), runW);
+      pose = mix(ANIMATIONS.idle(time), pose, moveW);
+      pose = mix(pose, ANIMATIONS.crouch(time, phase, clamp01(speed / CONFIG.crouchSpeed)), duckW);
+      pose = mix(pose, ANIMATIONS.slide(time), slideW);
+      pose = mix(pose, ANIMATIONS.jump(clamp01(0.5 - vy / 8)), airW);
+      pose = mix(pose, ANIMATIONS.wallRun(time, phase, wallSide), wallW);
+      const dip = crouch * (1 - max3(duckW, slideW));
+      apply(pose, dip);
+    }
+  };
+}
+function createNameTag(name, colour) {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 64;
+  const g = c.getContext("2d");
+  g.font = "bold 32px system-ui, sans-serif";
+  const w = min2(250, g.measureText(name).width + 28);
+  g.fillStyle = "rgba(14,18,25,.75)";
+  g.fillRect((256 - w) / 2, 8, w, 48);
+  g.fillStyle = "#" + colour.toString(16).padStart(6, "0");
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(name, 128, 34, 236);
+  const map = new THREE4.CanvasTexture(c);
+  map.colorSpace = THREE4.SRGBColorSpace;
+  const tag = new THREE4.Sprite(new THREE4.SpriteMaterial({ map, transparent: true, depthWrite: false }));
+  tag.scale.set(1.2, 0.3, 1);
+  return tag;
+}
+
+// public/client/monster-view.js
+import * as THREE5 from "three";
+var { sin: sin3, cos: cos3, max: max4, min: min3, PI: PI3 } = Math;
+function createMonsterRig() {
+  const mat = (c) => new THREE5.MeshStandardMaterial({ color: c, roughness: 0.9 });
+  const hide = mat(2760496), dark = mat(1314584), bone = mat(14209208);
+  const glow = new THREE5.MeshBasicMaterial({ color: 16722463 });
+  const maw = mat(4853526);
+  function part(parent, w, h, d, material, x = 0, y = 0, z = 0) {
+    const m = new THREE5.Mesh(new THREE5.BoxGeometry(w, h, d), material);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    parent.add(m);
+    return m;
+  }
+  function joint(parent, x, y, z) {
+    const g = new THREE5.Group();
+    g.position.set(x, y, z);
+    parent.add(g);
+    return g;
+  }
+  const root = new THREE5.Group();
+  const hips = joint(root, 0, 1.45, 0);
+  part(hips, 0.55, 0.28, 0.35, dark);
+  const spine = joint(hips, 0, 0, 0);
+  part(spine, 0.5, 0.5, 0.34, dark, 0, 0.3, 0);
+  part(spine, 0.95, 0.55, 0.5, hide, 0, 0.76, 0);
+  for (let i = 0; i < 4; i++) part(spine, 0.1, 0.16, 0.18, bone, 0, 0.35 + i * 0.2, -0.28);
+  const neck = part(spine, 0.24, 1, 0.24, hide);
+  const head = joint(spine, 0, 1.12, 0.12);
+  part(head, 0.42, 0.02, 0.4, maw, 0, 0.05, 0.01);
+  part(head, 0.52, 0.42, 0.48, hide, 0, 0.27, 0);
+  part(head, 0.11, 0.07, 0.03, glow, -0.13, 0.32, 0.245);
+  part(head, 0.11, 0.07, 0.03, glow, 0.13, 0.32, 0.245);
+  for (const x of [-0.16, -0.05, 0.05, 0.16]) part(head, 0.05, 0.09, 0.04, bone, x, 0.05, 0.22);
+  part(head, 0.07, 0.32, 0.07, bone, -0.22, 0.6, -0.05);
+  part(head, 0.07, 0.32, 0.07, bone, 0.22, 0.6, -0.05);
+  const jaw = joint(head, 0, 0.04, -0.1);
+  part(jaw, 0.44, 0.1, 0.4, dark, 0, -0.07, 0.16);
+  part(jaw, 0.36, 0.02, 0.34, maw, 0, -0.01, 0.15);
+  for (const x of [-0.18, -0.09, 0, 0.09, 0.18]) part(jaw, 0.05, 0.1, 0.04, bone, x, 0.02, 0.33);
+  function arm(side) {
+    const shoulder = joint(spine, side * 0.58, 0.9, 0);
+    part(shoulder, 0.22, 0.75, 0.24, hide, 0, -0.35, 0);
+    const elbow = joint(shoulder, 0, -0.75, 0);
+    part(elbow, 0.17, 0.7, 0.19, hide, 0, -0.33, 0);
+    part(elbow, 0.24, 0.18, 0.22, dark, 0, -0.73, 0);
+    for (const x of [-0.08, 0, 0.08]) part(elbow, 0.04, 0.2, 0.05, bone, x, -0.9, 0.04);
+    return { shoulder, elbow };
+  }
+  function leg(side) {
+    const thigh = joint(hips, side * 0.24, 0, 0);
+    part(thigh, 0.27, 0.72, 0.3, hide, 0, -0.35, 0);
+    const knee = joint(thigh, 0, -0.71, 0);
+    part(knee, 0.2, 0.68, 0.22, dark, 0, -0.32, 0);
+    part(knee, 0.3, 0.12, 0.46, dark, 0, -0.68, 0.1);
+    return { thigh, knee };
+  }
+  return { root, hips, spine, neck, head, jaw, armL: arm(1), armR: arm(-1), legL: leg(1), legR: leg(-1) };
+}
+function reachAngles(forward, up, upper, lower) {
+  const d = max4(0.3, min3(upper + lower - 1e-3, Math.hypot(forward, up)));
+  const bend = Math.acos(max4(-1, min3(1, (d * d - upper * upper - lower * lower) / (2 * upper * lower))));
+  const offset = Math.acos(max4(-1, min3(1, (d * d + upper * upper - lower * lower) / (2 * d * upper))));
+  return { swing: Math.atan2(forward, -up) - offset, bend };
+}
+var tip = (y, z, a) => [y * cos3(a) - z * sin3(a), y * sin3(a) + z * cos3(a)];
+var MOUTH = [-0.08, 0.22];
+function createMonsterView(scene2) {
+  const M = CONFIG.monster;
+  const rig = createMonsterRig();
+  scene2.add(rig.root);
+  let last2 = null;
+  function animate(dt, m, victim) {
+    const p = m.pos;
+    m.clock += dt;
+    m.step = (m.step + m.speed * dt / 3.5 * PI3 * 2) % (PI3 * 2);
+    rig.root.position.set(p[0], p[1], p[2]);
+    rig.root.rotation.y = m.heading;
+    const t = m.clock, b = sin3(t * 2.2), s = sin3(m.step), c = cos3(m.step);
+    const run = clamp01(m.speed / M.speed);
+    const away = Math.hypot(victim[0] - p[0], victim[2] - p[2]);
+    const reach = m.phase === "chase" && m.mode === "hunt" ? clamp01((5 - away) / 3) : 0;
+    const roar = m.phase === "grace" ? max4(0, sin3(clamp01(m.time / 1.6) * PI3)) : 0;
+    const pose = {
+      hipY: b * 0.015 - run * 0.1 * s * s,
+      lean: 0.22 + run * 0.18 + b * 0.02,
+      head: -0.2 - run * 0.12 - roar * 0.35,
+      jaw: 0.08 + 0.05 * b + roar * 0.6 + reach * 0.4,
+      shL: lerp(0.65 * s * run - 0.1, -1.55, reach),
+      shR: lerp(-0.65 * s * run - 0.1, -1.55, reach),
+      shZ: 0.16 + roar * 0.9,
+      elL: -0.35,
+      elR: -0.35,
+      thL: -0.75 * s * run - 0.15,
+      thR: 0.75 * s * run - 0.15,
+      knL: 0.3 + 1.1 * max4(0, c) * run,
+      knR: 0.3 + 1.1 * max4(0, -c) * run
+    };
+    if (m.phase === "chase" && (m.mode === "check" || m.mode === "drag") && m.looking > 0) {
+      const grab = m.mode === "drag" ? 1 : 0;
+      Object.assign(pose, {
+        hipY: -0.65,
+        lean: 1,
+        head: -0.95 + 0.08 * sin3(t * 3),
+        jaw: 0.25 + 0.15 * sin3(t * 7) + grab * 0.5,
+        shL: lerp(-0.7, -2.3, grab),
+        shR: lerp(-0.7, -2.3, grab),
+        shZ: 0.5 - grab * 0.4,
+        elL: -0.7,
+        elR: -0.7,
+        thL: -1,
+        thR: -1,
+        knL: 2,
+        knR: 2
+      });
+    }
+    const bite = biteState(m);
+    if (["grab", "lift", "hold", "kill", "dead"].includes(m.phase)) {
+      const gripY = victim[1] + 1.15 - p[1];
+      const gripZ = Math.hypot(victim[0] - p[0], victim[2] - p[2]) - 0.12;
+      const lean = max4(0.05, min3(0.6, (2.45 - gripY) * 0.45));
+      const hipDrop = max4(0, min3(0.4, (2.3 - gripY) * 0.35));
+      const arm = reachAngles(gripZ - 0.9 * sin3(lean), gripY - (1.45 - hipDrop + 0.9 * cos3(lean)), 0.75, 0.82);
+      const squat = Math.acos(1 - hipDrop / 1.42);
+      const biteLean = lerp(lean, 0.2, bite.lunge);
+      const biting = m.phase === "kill" || m.phase === "dead";
+      const opening = 0.15 + 0.7 * clamp01(m.time / M.holdTime);
+      const jaw = biting ? lerp(lerp(0.85, 1.25, max4(bite.rear, bite.lunge)), 0.72, bite.close) : m.phase === "hold" ? opening : 0.15;
+      Object.assign(pose, {
+        hipY: -hipDrop,
+        lean: biteLean,
+        head: lerp(lerp(-lean * 0.7, -0.5, bite.rear), 0.5 - biteLean, bite.lunge),
+        jaw,
+        shL: -arm.swing - lean,
+        shR: -arm.swing - lean,
+        shZ: -0.2,
+        elL: -arm.bend,
+        elR: -arm.bend,
+        thL: -squat,
+        thR: -squat,
+        knL: 2 * squat,
+        knR: 2 * squat
+      });
+    }
+    if (flinging(m)) {
+      const t2 = m.phase === "dead" ? 99 : m.time, W = M.flingWind;
+      const back = easeInOut(clamp01(t2 / W)), fwd = easeInOut(clamp01((t2 - W) / 0.16)), rest = clamp01((t2 - W - 0.5) / 0.9);
+      const arms = lerp(lerp(lerp(-1.5, 0.7, back), -2.3, fwd), -0.3, rest);
+      Object.assign(pose, {
+        hipY: lerp(-0.25, -0.05, fwd),
+        lean: lerp(lerp(0.3, -0.3, back), 0.75, fwd) * (1 - rest * 0.6),
+        head: lerp(-0.3, -0.5, back),
+        jaw: lerp(0.5, 1.1, back) * (1 - rest * 0.7),
+        shL: arms,
+        shR: arms,
+        shZ: 0.1 + 0.3 * back * (1 - fwd),
+        elL: lerp(-0.6, -0.1, fwd),
+        elR: lerp(-0.6, -0.1, fwd),
+        thL: lerp(-0.4, -0.1, fwd),
+        thR: lerp(-0.4, -0.1, fwd),
+        knL: lerp(0.8, 0.3, fwd),
+        knR: lerp(0.8, 0.3, fwd)
+      });
+    }
+    const q = last2 ? mix(last2, pose, 1 - Math.exp(-18 * dt)) : pose;
+    last2 = q;
+    rig.hips.position.y = 1.45 + q.hipY;
+    rig.spine.rotation.x = q.lean;
+    rig.head.rotation.x = q.head;
+    rig.head.rotation.z = m.phase === "hold" ? sin3(min3(m.time, 0.7) * PI3 / 0.7) * 0.35 : m.phase === "kill" && bite.since > 0 ? sin3(bite.since * 24) * 0.22 * (1 - bite.since) : 0;
+    let hy = 1.12 + 0.08 * bite.rear, hz = 0.12 - 0.2 * bite.rear;
+    if (bite.lunge > 0) {
+      const [my, mz] = tip(...MOUTH, q.lean + q.head);
+      const headY = victim[1] + 1.75 - p[1];
+      const headZ = Math.hypot(victim[0] - p[0], victim[2] - p[2]);
+      const [ty, tz] = tip(headY - my - (1.45 + q.hipY), headZ - mz, -q.lean);
+      hy = lerp(hy, ty, bite.lunge);
+      hz = lerp(hz, tz, bite.lunge);
+    }
+    rig.head.position.set(0, hy, hz);
+    const ny = hy + 0.12 - 0.98, nz = hz - 0.1 - 0.06;
+    rig.neck.position.set(0, 0.98 + ny / 2, 0.06 + nz / 2);
+    rig.neck.rotation.x = Math.atan2(nz, ny);
+    rig.neck.scale.set(1, Math.hypot(ny, nz), 1);
+    const [jy, jz] = tip(hy, hz, q.lean), [oy, oz] = tip(...MOUTH, q.lean + q.head);
+    const ahead = jz + oz;
+    m.mouth = [p[0] + sin3(m.heading) * ahead, p[1] + 1.45 + q.hipY + jy + oy, p[2] + cos3(m.heading) * ahead];
+    rig.jaw.rotation.x = q.jaw;
+    rig.armL.shoulder.rotation.set(q.shL, 0, q.shZ);
+    rig.armR.shoulder.rotation.set(q.shR, 0, -q.shZ);
+    rig.armL.elbow.rotation.x = q.elL;
+    rig.armR.elbow.rotation.x = q.elR;
+    rig.legL.thigh.rotation.x = q.thL;
+    rig.legR.thigh.rotation.x = q.thR;
+    rig.legL.knee.rotation.x = q.knL;
+    rig.legR.knee.rotation.x = q.knR;
+  }
+  return { rig, animate, reset() {
+    last2 = null;
+  } };
+}
+
+// public/client/player.js
+var { sin: sin4, cos: cos4, max: max5, min: min4, PI: PI4 } = Math;
+function createPlayer({ world: world2, view: view2, keys: keys2, input: input2, animator: animator2, setDoor }) {
+  const player2 = {
+    pos: [0, 0, 0],
+    prev: [0, 0, 0],
+    vel: [0, 0, 0],
+    grounded: true,
+    coyote: 0,
+    airTime: 0,
+    heading: PI4,
+    stepOffset: 0,
+    state: "Idle",
+    wall: null,
+    // the wall being run on
+    wallTime: 0,
+    lastWall: null,
+    // can't re-attach to this one until you land or use another
+    wallCoyote: 0,
+    controlLock: 0,
+    lean: 0,
+    side: 0,
+    // which side a wall run is on
+    height: CONFIG.height,
+    low: false,
+    // sliding or crouching
+    sliding: false,
+    boostCooldown: 0,
+    hidden: false,
+    // shut inside a wardrobe
+    wardrobe: null,
+    // { spot, phase: 'entering' | 'inside' | 'leaving', time, from }
+    peek: 0
+    // 0 doors shut, 1 peeking
+  };
+  const overlaps = (p, h = player2.height) => world2.overlaps(p, h);
+  function respawn(spawn) {
+    player2.pos = [...spawn];
+    player2.prev = [...spawn];
+    player2.vel = [0, 0, 0];
+    player2.grounded = true;
+    player2.airTime = player2.coyote = player2.stepOffset = 0;
+    player2.heading = PI4;
+    player2.wall = player2.lastWall = null;
+    player2.wallTime = player2.wallCoyote = player2.controlLock = player2.lean = player2.boostCooldown = 0;
+    player2.sliding = player2.hidden = false;
+    player2.wardrobe = null;
+    player2.peek = player2.side = 0;
+    input2.jump = input2.slide = 0;
+    setLow(false);
+    player2.state = "Idle";
+  }
+  function drop() {
+    player2.wardrobe = null;
+    player2.peek = 0;
+    player2.hidden = false;
+    player2.vel = [0, 0, 0];
+    player2.wall = null;
+    player2.sliding = false;
+    player2.lean = player2.stepOffset = player2.side = 0;
+    setLow(false);
+  }
+  function moveHorizontal(axis, amount) {
+    if (!amount) return;
+    const p = player2.pos;
+    p[axis] += amount;
+    const hits = overlaps(p);
+    if (!hits.length) return;
+    const top = max5(...hits.map((b) => b.max[1]));
+    if (player2.grounded && top - p[1] <= CONFIG.stepHeight) {
+      const raised = [p[0], top, p[2]];
+      if (!overlaps(raised).length) {
+        player2.stepOffset -= top - p[1];
+        player2.prev[1] += top - p[1];
+        p[1] = top;
+        return;
+      }
+    }
+    for (const b of hits) {
+      p[axis] = amount > 0 ? min4(p[axis], b.min[axis] - CONFIG.radius) : max5(p[axis], b.max[axis] + CONFIG.radius);
+    }
+    player2.vel[axis] = 0;
+  }
+  function moveVertical(amount) {
+    const p = player2.pos;
+    p[1] += amount;
+    const hits = overlaps(p);
+    if (!hits.length) return false;
+    if (amount < 0) p[1] = max5(...hits.map((b) => b.max[1]));
+    else p[1] = min4(...hits.map((b) => b.min[1])) - player2.height;
+    player2.vel[1] = 0;
+    return amount < 0;
+  }
+  function setLow(low) {
+    player2.low = low;
+    player2.height = low ? CONFIG.lowHeight : CONFIG.height;
+  }
+  const canStand = () => !overlaps(player2.pos, CONFIG.height).length;
+  function startSlide() {
+    const speed = Math.hypot(player2.vel[0], player2.vel[2]);
+    if (!player2.grounded || player2.sliding || speed < CONFIG.slideMinSpeed) return;
+    player2.sliding = true;
+    input2.slide = 0;
+    setLow(true);
+    if (player2.boostCooldown <= 0) {
+      const boost = max5(speed, CONFIG.slideSpeed) / speed;
+      player2.vel[0] *= boost;
+      player2.vel[2] *= boost;
+      player2.boostCooldown = CONFIG.slideBoostCooldown;
+    }
+  }
+  function updateSlide(dt, dx, dz) {
+    let speed = Math.hypot(player2.vel[0], player2.vel[2]);
+    let angle2 = Math.atan2(player2.vel[0], player2.vel[2]);
+    let friction = CONFIG.slideFriction;
+    if (dx || dz) {
+      const wanted = Math.atan2(dx, dz);
+      const diff = Math.atan2(sin4(wanted - angle2), cos4(wanted - angle2));
+      if (Math.abs(diff) > 2.2) friction *= 2;
+      else angle2 += max5(-CONFIG.slideSteer * dt, min4(CONFIG.slideSteer * dt, diff));
+    }
+    speed = max5(0, speed - friction * dt);
+    player2.vel[0] = sin4(angle2) * speed;
+    player2.vel[2] = cos4(angle2) * speed;
+    const released = !keys2.has("KeyC") && canStand();
+    if (released || speed < CONFIG.slideEndSpeed) player2.sliding = false;
+  }
+  function enterWardrobe(index) {
+    player2.wardrobe = { spot: world2.hides[index], phase: "entering", time: 0, from: [...player2.pos] };
+    player2.vel = [0, 0, 0];
+    player2.wall = null;
+    player2.sliding = false;
+    player2.lean = player2.stepOffset = player2.peek = 0;
+    setLow(false);
+  }
+  function leaveWardrobe() {
+    const w = player2.wardrobe;
+    if (w) Object.assign(w, { phase: "leaving", time: 0, from: [...player2.pos] });
+  }
+  function pullOut(pos) {
+    if (player2.wardrobe) setDoor(player2.wardrobe.spot.index, 1.9);
+    player2.pos = [...pos];
+    player2.prev = [...pos];
+    player2.wardrobe = null;
+    player2.hidden = false;
+    player2.peek = 0;
+  }
+  function updateWardrobe(dt) {
+    const w = player2.wardrobe, spot = w.spot, D = CONFIG.hiding.depth;
+    const outward = Math.atan2(spot.n[0], spot.n[1]), facingOut = outward + PI4;
+    w.time += dt;
+    input2.jump = input2.slide = 0;
+    const k = clamp01(w.time / CONFIG.hiding.enterTime);
+    const travel = easeInOut(clamp01((k - 0.2) / 0.6));
+    const turn = Math.atan2(sin4(facingOut - view2.yaw), cos4(facingOut - view2.yaw));
+    if (w.phase === "inside") {
+      const peeking = keys2.has("Space") || input2.peekHeld;
+      player2.peek = damp(player2.peek, peeking ? 1 : 0, 10, dt);
+      player2.pos = spot.point(0.36 + 0.26 * player2.peek);
+      setDoor(spot.index, player2.peek * 0.7);
+      const limit = 0.45 + 0.65 * player2.peek;
+      view2.yaw = facingOut - max5(-limit, min4(limit, turn));
+      view2.pitch = max5(-0.5, min4(0.5, view2.pitch));
+    } else {
+      const target = spot.point(w.phase === "entering" ? 0.36 : D + 0.45);
+      player2.pos = w.from.map((v, i) => lerp(v, target[i], travel));
+      player2.peek = 0;
+      setDoor(spot.index, sin4(k * PI4) * 1.9);
+      view2.yaw += turn * (1 - Math.exp(-10 * dt));
+      view2.pitch = damp(view2.pitch, 0, 10, dt);
+      if (k >= 1) {
+        if (w.phase === "entering") w.phase = "inside";
+        else {
+          player2.wardrobe = null;
+          player2.grounded = true;
+          player2.airTime = 0;
+          setDoor(spot.index, 0);
+        }
+      }
+    }
+    player2.heading = outward;
+    player2.hidden = player2.wardrobe?.phase === "inside";
+    player2.state = player2.hidden ? player2.peek > 0.5 ? "Peeking" : "Hidden" : player2.wardrobe ? "Hiding" : "Idle";
+  }
+  function findWalls() {
+    const p = player2.pos, found = [];
+    for (const axis of [0, 2]) {
+      for (const n of [1, -1]) {
+        const probe = [...p];
+        probe[axis] -= n * 0.12;
+        for (const b of overlaps(probe)) {
+          const face = n > 0 ? b.max[axis] : b.min[axis];
+          const tallEnough = b.min[1] <= p[1] + 0.5 && b.max[1] >= p[1] + 1.3;
+          if (tallEnough && n * (p[axis] - face) >= CONFIG.radius - 0.01) {
+            found.push({ axis, n, face, id: `${axis}:${n}:${face.toFixed(2)}` });
+          }
+        }
+      }
+    }
+    return found;
+  }
+  function updateWallRun(dt, input3) {
+    if (player2.grounded) {
+      player2.wall = player2.lastWall = null;
+      player2.wallCoyote = 0;
+      return;
+    }
+    const walls = findWalls();
+    const steering = (w2, maxAway) => {
+      const t = 2 - w2.axis;
+      return input3[t] * Math.sign(player2.vel[t]) > 0.2 && input3[w2.axis] * w2.n < maxAway;
+    };
+    if (player2.wall) {
+      player2.wallTime += dt;
+      const w2 = walls.find((o) => o.axis === player2.wall.axis && o.n === player2.wall.n);
+      const keepGoing = w2 && player2.wallTime < CONFIG.wallRunTime && Math.abs(player2.vel[2 - w2.axis]) > 1 && steering(w2, 0.7);
+      if (keepGoing) {
+        player2.wall = player2.lastWall = w2;
+      } else {
+        player2.wall = null;
+        player2.wallCoyote = CONFIG.coyoteTime;
+      }
+      return;
+    }
+    player2.wallCoyote = max5(0, player2.wallCoyote - dt);
+    if (player2.low) return;
+    const [x, y, z] = player2.pos;
+    if (overlaps([x, y - 0.35, z]).length) return;
+    const w = walls.find((o) => o.id !== player2.lastWall?.id && Math.abs(player2.vel[2 - o.axis]) >= CONFIG.wallRunMinSpeed && steering(o, 0.5));
+    if (!w) return;
+    player2.wall = player2.lastWall = w;
+    player2.wallTime = player2.coyote = player2.wallCoyote = player2.controlLock = 0;
+    player2.pos[w.axis] = w.face + w.n * CONFIG.radius;
+    player2.vel[w.axis] = 0;
+    const [low, high] = CONFIG.wallRunLift;
+    player2.vel[1] = max5(low, min4(high, player2.vel[1]));
+  }
+  function updatePlayer(dt) {
+    player2.prev = [...player2.pos];
+    if (player2.wardrobe) return updateWardrobe(dt);
+    const axis = (a, b, c, d) => (keys2.has(a) || keys2.has(b) ? 1 : 0) - (keys2.has(c) || keys2.has(d) ? 1 : 0);
+    const forward = axis("KeyW", "ArrowUp", "KeyS", "ArrowDown");
+    const strafe = axis("KeyD", "ArrowRight", "KeyA", "ArrowLeft");
+    let dx = -sin4(view2.yaw) * forward + cos4(view2.yaw) * strafe;
+    let dz = -cos4(view2.yaw) * forward - sin4(view2.yaw) * strafe;
+    const len = Math.hypot(dx, dz);
+    if (len > 0) {
+      dx /= len;
+      dz /= len;
+    }
+    const running = keys2.has("ShiftLeft") || keys2.has("ShiftRight");
+    if (input2.slide > 0) startSlide();
+    input2.slide = max5(0, input2.slide - dt);
+    player2.boostCooldown = max5(0, player2.boostCooldown - dt);
+    if (keys2.has("KeyC") && player2.grounded) setLow(true);
+    const moveSpeed = player2.low ? CONFIG.crouchSpeed : running ? CONFIG.runSpeed : CONFIG.walkSpeed;
+    const target = len > 0 ? moveSpeed : 0;
+    if (player2.sliding) {
+      updateSlide(dt, dx, dz);
+    } else if (player2.wall) {
+      const t = 2 - player2.wall.axis;
+      player2.vel[t] = damp(player2.vel[t], Math.sign(player2.vel[t]) * CONFIG.wallRunSpeed, 4, dt);
+      player2.vel[player2.wall.axis] = 0;
+    } else {
+      const accel = player2.grounded ? CONFIG.groundAccel : player2.controlLock > 0 ? 0.3 : CONFIG.airAccel;
+      player2.vel[0] = damp(player2.vel[0], dx * target, accel, dt);
+      player2.vel[2] = damp(player2.vel[2], dz * target, accel, dt);
+    }
+    player2.controlLock = max5(0, player2.controlLock - dt);
+    player2.coyote = player2.grounded ? CONFIG.coyoteTime : max5(0, player2.coyote - dt);
+    if (input2.jump > 0 && player2.coyote > 0 && (!player2.low || canStand())) {
+      player2.sliding = false;
+      setLow(false);
+      player2.vel[1] = Math.sqrt(2 * CONFIG.gravity * CONFIG.jumpHeight);
+      player2.grounded = false;
+      player2.coyote = input2.jump = 0;
+    } else if (input2.jump > 0 && (player2.wall || player2.wallCoyote > 0)) {
+      const w = player2.wall || player2.lastWall;
+      player2.vel[w.axis] = w.n * CONFIG.wallJumpPush;
+      player2.vel[1] = Math.sqrt(2 * CONFIG.gravity * CONFIG.wallJumpHeight);
+      player2.controlLock = CONFIG.wallJumpLock;
+      player2.wall = null;
+      player2.wallCoyote = input2.jump = 0;
+    }
+    input2.jump = max5(0, input2.jump - dt);
+    moveHorizontal(0, player2.vel[0] * dt);
+    moveHorizontal(2, player2.vel[2] * dt);
+    const wasGrounded = player2.grounded;
+    const gravity = player2.wall ? CONFIG.wallRunGravity : CONFIG.gravity;
+    player2.vel[1] = max5(-30, player2.vel[1] - gravity * dt);
+    const fallSpeed = -player2.vel[1];
+    player2.grounded = moveVertical(player2.vel[1] * dt);
+    if (!player2.grounded && wasGrounded && player2.vel[1] <= 0) {
+      const before = [...player2.pos], vy = player2.vel[1];
+      if (moveVertical(-CONFIG.stepHeight)) {
+        player2.grounded = true;
+        player2.stepOffset += before[1] - player2.pos[1];
+        player2.prev[1] -= before[1] - player2.pos[1];
+      } else {
+        player2.pos = before;
+        player2.vel[1] = vy;
+      }
+    }
+    if (!player2.grounded) player2.sliding = false;
+    const stayLow = player2.sliding || player2.grounded && keys2.has("KeyC");
+    if (player2.low && !stayLow && canStand()) setLow(false);
+    if (player2.grounded && !wasGrounded && keys2.has("KeyC")) input2.slide = CONFIG.slideBuffer;
+    updateWallRun(dt, [dx, 0, dz]);
+    if (player2.grounded && !wasGrounded && player2.airTime > 0.15) animator2.land(fallSpeed);
+    player2.airTime = player2.grounded ? 0 : player2.airTime + dt;
+    if (player2.pos[1] < -10) respawn(CONFIG.spawn);
+    const speed = Math.hypot(player2.vel[0], player2.vel[2]);
+    let wanted = null;
+    if (view2.firstPerson) wanted = view2.yaw + PI4;
+    else if (player2.wall) wanted = Math.atan2(player2.vel[0], player2.vel[2]);
+    else if (player2.sliding || player2.controlLock > 0) wanted = Math.atan2(player2.vel[0], player2.vel[2]);
+    else if (len > 0) wanted = Math.atan2(dx, dz);
+    else if (input2.torchOn && speed < 0.3) wanted = view2.yaw + PI4;
+    if (wanted !== null) {
+      const diff = Math.atan2(sin4(wanted - player2.heading), cos4(wanted - player2.heading));
+      player2.heading += diff * (view2.firstPerson ? 1 : 1 - Math.exp(-12 * dt));
+    }
+    let side = 0;
+    if (player2.wall) {
+      const left = player2.wall.axis === 0 ? cos4(player2.heading) : -sin4(player2.heading);
+      side = -player2.wall.n * left >= 0 ? 1 : -1;
+    }
+    if (player2.wall) player2.state = "Wall Run";
+    else if (!player2.grounded && (player2.airTime > 0.08 || player2.vel[1] > 1)) player2.state = player2.vel[1] > 0 ? "Jump" : "Fall";
+    else if (player2.sliding) player2.state = "Slide";
+    else if (player2.low) player2.state = "Crouch";
+    else if (speed < 0.3) player2.state = "Idle";
+    else player2.state = speed > (CONFIG.walkSpeed + CONFIG.runSpeed) / 2 ? "Run" : "Walk";
+    player2.side = side;
+    animator2.update(dt, speed, player2.grounded, player2.vel[1], player2.airTime, side, player2.low, player2.sliding);
+    player2.lean = damp(player2.lean, side, 12, dt);
+  }
+  return { state: player2, update: updatePlayer, respawn, drop, enterWardrobe, leaveWardrobe, pullOut };
+}
+
+// public/client/camera.js
+var { sin: sin5, cos: cos5, max: max6, PI: PI5 } = Math;
+function createCameraRig({ camera: camera2, world: world2, view: view2 }) {
+  const { raycast } = world2;
+  let captureSide = null;
+  function follow(dt, p, who, rig, firstPerson) {
+    captureSide = null;
+    const { yaw, pitch } = view2;
+    const w = who.wall;
+    const wallOnRight = w ? -w.n * (w.axis === 0 ? cos5(yaw) : -sin5(yaw)) : 0;
+    view2.roll = damp(view2.roll || 0, wallOnRight * CONFIG.wallRunTilt, 9, dt);
+    camera2.rotation.set(pitch, yaw, view2.roll);
+    const speed = Math.hypot(who.vel[0], who.vel[2]);
+    const drop = who.low ? 0.8 : 0;
+    view2.drop = who.low && world2.overlaps(p, CONFIG.height).length ? drop : damp(view2.drop || 0, drop, 14, dt);
+    if (who.wardrobe) {
+      camera2.position.set(p[0], p[1] + 1.56, p[2]);
+      rig.root.visible = false;
+    } else if (firstPerson) {
+      view2.bob = (view2.bob || 0) + (who.grounded ? speed * dt * 2.5 : 0);
+      const bob = who.grounded ? sin5(view2.bob) * 45e-4 * speed : 0;
+      camera2.position.set(p[0], p[1] + CONFIG.eyeHeight - view2.drop + bob, p[2]);
+      rig.root.visible = false;
+    } else {
+      const head = [p[0], p[1] + 1.55 - view2.drop, p[2]];
+      const right = [cos5(yaw), 0, -sin5(yaw)];
+      const side = raycast(head, right, CONFIG.shoulderOffset, 0.25);
+      const pivot = [head[0] + right[0] * side, head[1], head[2] + right[2] * side];
+      const back = [sin5(yaw) * cos5(pitch), -sin5(pitch), cos5(yaw) * cos5(pitch)];
+      const clear = raycast(pivot, back, view2.distance);
+      view2.currentDistance = clear < view2.currentDistance ? clear : damp(view2.currentDistance, clear, 6, dt);
+      const d = view2.currentDistance;
+      camera2.position.set(pivot[0] + back[0] * d, pivot[1] + back[1] * d, pivot[2] + back[2] * d);
+      if (d <= 0.7) rig.root.visible = false;
+    }
+    const fov = CONFIG.fov + clamp01((speed - CONFIG.walkSpeed) / (CONFIG.runSpeed - CONFIG.walkSpeed)) * 7;
+    camera2.fov = damp(camera2.fov, fov, 6, dt);
+    camera2.updateProjectionMatrix();
+  }
+  function capture(dt, p, rig, m, firstPerson) {
+    const [fx, fz] = [sin5(m.heading), cos5(m.heading)];
+    const flung = flinging(m);
+    const biting = !flung && (m.phase === "kill" || m.phase === "dead");
+    const face = biting ? m.mouth : [m.pos[0] + fx * 0.4, m.pos[1] + 2.75, m.pos[2] + fz * 0.4];
+    let target, position;
+    if (firstPerson) {
+      const back = biteState(m).pull * 0.3;
+      position = [p[0] + fx * back, p[1] + CONFIG.eyeHeight + back * 0.2, p[2] + fz * back];
+      target = face;
+      rig.root.visible = false;
+      if (flung) {
+        position = holdPose(m, m.from).centre;
+        target = [m.pos[0], m.pos[1] + 2.6, m.pos[2]];
+      }
+    } else {
+      target = [m.pos[0] + fx * 0.7, m.pos[1] + (biting ? 2.4 : 2), m.pos[2] + fz * 0.7];
+      if (flung) target = holdPose(m, m.from).centre;
+      const options = [90, -90, 60, -60, 120, -120, 30, -30, 150, -150].map((degrees) => {
+        const a = m.heading + degrees * PI5 / 180;
+        const d2 = [sin5(a), 0.2, cos5(a)];
+        const len = Math.hypot(...d2), dir2 = d2.map((v) => v / len);
+        return { dir: dir2, clear: raycast(target, dir2, flung ? 5.5 : biting ? 3.2 : 4) };
+      });
+      if (captureSide === null) {
+        const roomy = options.findIndex((o) => o.clear > 2.4);
+        captureSide = roomy >= 0 ? roomy : options.reduce((best, o, i) => o.clear > options[best].clear ? i : best, 0);
+      }
+      const { dir, clear } = options[captureSide];
+      position = target.map((v, i) => v + dir[i] * clear);
+      if (clear <= 0.7) rig.root.visible = false;
+    }
+    const rate = firstPerson ? 14 : 5;
+    const c = camera2.position;
+    const now = [c.x, c.y, c.z].map((v, i) => damp(v, position[i], rate, dt));
+    const d = target.map((v, i) => v - now[i]);
+    const yaw = Math.atan2(-d[0], -d[2]), pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
+    const turn = biting ? 18 : 8;
+    view2.yaw += Math.atan2(sin5(yaw - view2.yaw), cos5(yaw - view2.yaw)) * (1 - Math.exp(-turn * dt));
+    view2.pitch = damp(view2.pitch, pitch, turn, dt);
+    const { since } = biteState(m);
+    const shake = m.phase === "kill" && since > 0 ? 0.06 * max6(0, 1 - since) : m.phase === "hold" ? 8e-3 : 0;
+    camera2.position.set(now[0], now[1], now[2]);
+    camera2.rotation.set(view2.pitch + sin5(m.clock * 71) * shake, view2.yaw + sin5(m.clock * 53) * shake, 0);
+    camera2.fov = damp(camera2.fov, firstPerson ? 66 : 60, 4, dt);
+    camera2.updateProjectionMatrix();
+  }
+  return { follow, capture };
+}
+
+// public/client/tasks-view.js
+import * as THREE6 from "three";
+var { max: max7, sin: sin6, cos: cos6, PI: PI6 } = Math;
+function createTasksView(world2) {
+  const { HALF: HALF2, hides } = world2;
+  const $2 = (id) => document.getElementById(id);
+  const listEl = $2("tasklist"), promptEl = $2("prompt"), textEl = $2("prompttext"), barEl = $2("bar"), fillEl = $2("fill");
+  const codeEl = $2("code"), mapEl = $2("map");
+  const basic = (color) => new THREE6.MeshBasicMaterial({ color });
+  const matte = (color) => new THREE6.MeshStandardMaterial({ color, roughness: 0.7 });
+  function part(parent, w, h, d, material, x = 0, y = 0, z = 0) {
+    const m = new THREE6.Mesh(new THREE6.BoxGeometry(w, h, d), material);
+    m.position.set(x, y, z);
+    parent.add(m);
+    return m;
+  }
+  const models = {
+    power(g) {
+      part(g, 0.8, 1, 0.16, matte(7173244), 0, 1.3, 0.08);
+      part(g, 0.6, 0.12, 0.04, matte(14266911), 0, 1.62, 0.18);
+      const lever = part(g, 0.1, 0.34, 0.1, matte(2303531), 0.18, 1.15, 0.2);
+      const light = basic(16724774);
+      part(g, 0.16, 0.16, 0.05, light, -0.2, 1.3, 0.18);
+      return (done) => {
+        light.color.setHex(done ? 3669866 : 16724774);
+        lever.position.y = done ? 1.35 : 1.15;
+      };
+    },
+    water(g) {
+      const bottle = new THREE6.Group();
+      g.add(bottle);
+      part(bottle, 0.18, 0.34, 0.18, basic(13496063));
+      part(bottle, 0.185, 0.12, 0.185, basic(9067051));
+      part(bottle, 0.09, 0.08, 0.09, basic(3108822), 0, 0.21, 0);
+      return (done, time) => {
+        g.visible = !done;
+        bottle.position.y = 0.9 + Math.sin(time * 2.5) * 0.07;
+        bottle.rotation.y = time * 1.5;
+      };
+    },
+    terminal(g) {
+      part(g, 0.85, 0.65, 0.14, matte(2764598), 0, 1.45, 0.07);
+      part(g, 0.7, 0.12, 0.2, matte(4541525), 0, 1.02, 0.1);
+      const screen2 = basic(3127295);
+      part(g, 0.7, 0.48, 0.03, screen2, 0, 1.46, 0.15);
+      return (done) => screen2.color.setHex(done ? 3669866 : 3127295);
+    },
+    exit(g) {
+      part(g, 1.7, 2.65, 0.08, matte(3814182), 0, 1.32, 0.04);
+      const door = part(g, 1.4, 2.4, 0.06, matte(8202786), 0, 1.2, 0.1);
+      const sign = new THREE6.MeshBasicMaterial({ map: canvasTexture(256, (c, s) => {
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, s, s);
+        c.fillStyle = "#10301c";
+        c.font = "bold 92px system-ui, sans-serif";
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.save();
+        c.translate(s / 2, s / 2);
+        c.scale(1, 2.4);
+        c.fillText("EXIT", 0, 0);
+        c.restore();
+      }), color: 16730685 });
+      part(g, 0.9, 0.34, 0.08, sign, 0, 2.9, 0.08);
+      return (open) => {
+        sign.color.setHex(open ? 3669866 : 16730685);
+        door.material.color.setHex(open ? 3115595 : 8202786);
+      };
+    }
+  };
+  const items = [];
+  for (const [kind, info] of Object.entries(KINDS)) {
+    for (let i = 0; i < info.count; i++) {
+      const group = new THREE6.Group();
+      group.visible = false;
+      scene.add(group);
+      items.push({ kind, group, show: models[kind](group), pos: [0, 0, 0], facing: [0, 1], done: false, progress: 0, code: [] });
+    }
+  }
+  function place(list) {
+    list.forEach((from, n) => {
+      const item = items[n];
+      Object.assign(item, { pos: from.pos, facing: from.facing, code: from.code, done: false, progress: 0 });
+      item.group.visible = true;
+      item.group.position.set(...item.pos);
+      item.group.rotation.y = Math.atan2(item.facing[0], item.facing[1]);
+    });
+  }
+  function apply(states) {
+    states.forEach(([done, progress], n) => Object.assign(items[n], { done: !!done, progress }));
+  }
+  const remaining = (kind) => items.filter((i) => i.kind === kind && !i.done).length;
+  const rows = {};
+  for (const [kind, info] of Object.entries(KINDS)) {
+    const li = document.createElement("li");
+    li.innerHTML = '<i></i><span class="name"></span><span class="where"><b>↑</b><span></span></span>';
+    li.querySelector("i").style.background = info.color;
+    listEl.append(li);
+    rows[kind] = {
+      li,
+      name: li.querySelector(".name"),
+      where: li.querySelector(".where"),
+      arrow: li.querySelector("b"),
+      distance: li.querySelector(".where span")
+    };
+  }
+  let baseMap = null;
+  const MAP_SIZE = 800;
+  const toMap = (v) => (v + HALF2 + 1) * MAP_SIZE / (HALF2 * 2 + 2);
+  function drawMap(view2) {
+    if (!baseMap) {
+      baseMap = document.createElement("canvas");
+      baseMap.width = baseMap.height = MAP_SIZE;
+      const g2 = baseMap.getContext("2d");
+      g2.fillStyle = "#d6c46f";
+      g2.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+      for (const b of world2.colliders) {
+        if (b.global) continue;
+        g2.fillStyle = b.min[1] > 0 ? "#2f8f68" : b.max[1] < 0.95 ? "#c2492f" : b.max[1] < 1.5 ? "#8a5a2b" : "#3a3216";
+        g2.fillRect(toMap(b.min[0]), toMap(b.min[2]), max7(1.5, toMap(b.max[0]) - toMap(b.min[0])), max7(1.5, toMap(b.max[2]) - toMap(b.min[2])));
+      }
+    }
+    const g = mapEl.getContext("2d");
+    g.drawImage(baseMap, 0, 0);
+    g.fillStyle = "rgba(5,5,12,.68)";
+    for (const [x0, z0, x1, z1] of darkZones) g.fillRect(toMap(x0), toMap(z0), toMap(x1) - toMap(x0), toMap(z1) - toMap(z0));
+    g.lineWidth = 3;
+    g.strokeStyle = "#111";
+    g.fillStyle = "#7b3fb5";
+    for (const h of hides) g.fillRect(toMap(h.pos[0] + h.n[0] * 0.5) - 4, toMap(h.pos[2] + h.n[1] * 0.5) - 4, 8, 8);
+    for (const i of items) {
+      if (i.done) continue;
+      g.fillStyle = i.kind === "exit" && !isUnlocked(items) ? "#d3261b" : KINDS[i.kind].color;
+      g.beginPath();
+      g.arc(toMap(i.pos[0]), toMap(i.pos[2]), 9, 0, PI6 * 2);
+      g.fill();
+      g.stroke();
+    }
+    for (const mate of view2.teammates) {
+      g.fillStyle = mate.colour;
+      g.beginPath();
+      g.arc(toMap(mate.pos[0]), toMap(mate.pos[2]), 11, 0, PI6 * 2);
+      g.fill();
+      g.lineWidth = 4;
+      g.strokeStyle = "#fff";
+      g.stroke();
+    }
+    if (view2.self) {
+      g.lineWidth = 3;
+      g.strokeStyle = "#111";
+      g.save();
+      g.translate(toMap(view2.self[0]), toMap(view2.self[2]));
+      g.rotate(-view2.yaw);
+      g.fillStyle = "#fff";
+      g.beginPath();
+      g.moveTo(0, -16);
+      g.lineTo(11, 12);
+      g.lineTo(0, 6);
+      g.lineTo(-11, 12);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.restore();
+    }
+  }
+  function render(time, view2) {
+    const open = isUnlocked(items);
+    for (const item2 of items) item2.show(item2.kind === "exit" ? open : item2.done, time);
+    for (const [kind, info] of Object.entries(KINDS)) {
+      const row = rows[kind], left = remaining(kind), locked = kind === "exit" && !open;
+      row.name.textContent = kind === "exit" ? locked ? "Exit (locked)" : info.label : `${info.label} ${info.count - left}/${info.count}`;
+      row.li.classList.toggle("done", !left);
+      row.li.classList.toggle("locked", locked);
+      let best = null, bestD = Infinity;
+      for (const i of items) {
+        const d = Math.hypot(i.pos[0] - view2.from[0], i.pos[2] - view2.from[2]);
+        if (i.kind === kind && !i.done && d < bestD) {
+          best = i;
+          bestD = d;
+        }
+      }
+      row.where.hidden = !best || locked;
+      if (best) {
+        const dx = best.pos[0] - view2.from[0], dz = best.pos[2] - view2.from[2];
+        const ahead = -sin6(view2.yaw) * dx - cos6(view2.yaw) * dz, right = cos6(view2.yaw) * dx - sin6(view2.yaw) * dz;
+        row.arrow.style.transform = `rotate(${Math.atan2(right, ahead)}rad)`;
+        row.distance.textContent = `${bestD.toFixed(0)} m`;
+      }
+    }
+    const item = view2.active;
+    promptEl.hidden = !item;
+    barEl.hidden = codeEl.hidden = true;
+    if (item?.kind === "water") textEl.textContent = "Press E to take the almond water";
+    if (item?.kind === "power") {
+      textEl.textContent = "Hold E to restore power (it’s noisy)";
+      barEl.hidden = false;
+      fillEl.style.width = `${item.progress * 100}%`;
+    }
+    if (item?.kind === "terminal") {
+      textEl.textContent = view2.wrong ? "Wrong key. Start again." : "Type this code with the number keys";
+      codeEl.hidden = false;
+      const html = item.code.map((n, i) => `<span class="${i < item.progress ? "typed" : ""}">${Number(n)}</span>`).join("");
+      if (codeEl.innerHTML !== html) codeEl.innerHTML = html;
+    }
+    if (item?.kind === "exit") textEl.textContent = open ? "Press E to escape" : "Locked. Finish the other tasks first.";
+    mapEl.hidden = !view2.mapOpen;
+    if (view2.mapOpen) drawMap(view2);
+  }
+  return { items, place, apply, render };
+}
+
+// public/client/timeline.js
+var point = (a, b, k) => Math.hypot(b[0] - a[0], b[2] - a[2]) > 4 ? [...b] : a.map((v, i) => lerp(v, b[i], k));
+var angle = (a, b, k) => a + angleDiff(a, b) * k;
+function createTimeline(delay) {
+  let list = [], offset = null;
+  return {
+    reset() {
+      list = [];
+      offset = null;
+    },
+    push(snap, now) {
+      const diff = snap.time - now;
+      offset = offset === null || Math.abs(diff - offset) > 0.5 ? diff : offset + (diff - offset) * 0.05;
+      list.push(snap);
+      if (list.length > 40) list.shift();
+    },
+    latest: () => list[list.length - 1] || null,
+    // The world as it should be drawn right now
+    sample(now) {
+      if (!list.length) return null;
+      const t = Math.max(list[0].time, Math.min(list[list.length - 1].time, now + offset - delay));
+      let i = list.length - 1;
+      while (i > 0 && list[i].time > t) i--;
+      const a = list[i], b = list[i + 1] || a;
+      const k = b === a ? 0 : (t - a.time) / (b.time - a.time);
+      const monster = {
+        ...a.m,
+        pos: point(a.m.pos, b.m.pos, k),
+        heading: angle(a.m.heading, b.m.heading, k),
+        speed: lerp(a.m.speed, b.m.speed, k),
+        time: a.m.ptime + (t - a.time),
+        // seconds into the current phase
+        looking: a.m.looking
+      };
+      const players = b.p.map((next) => {
+        const prev = a.p.find((o) => o.id === next.id) || next;
+        const sameWardrobe = prev.w && next.w && prev.w.i === next.w.i && prev.w.phase === next.w.phase;
+        return {
+          ...prev,
+          p: point(prev.p, next.p, k),
+          v: prev.v.map((v, n) => lerp(v, next.v[n], k)),
+          h: angle(prev.h, next.h, k),
+          ty: angle(prev.ty, next.ty, k),
+          tv: lerp(prev.tv, next.tv, k),
+          pk: lerp(prev.pk, next.pk, k),
+          w: sameWardrobe ? { ...prev.w, time: lerp(prev.w.time, next.w.time, k) } : prev.w
+        };
+      });
+      return { m: monster, players };
+    }
+  };
+}
+
+// shared/nav.js
+var { min: min5, max: max8, cos: cos7, sin: sin7, PI: PI7 } = Math;
+function createNavGrid({ colliders, everywhere, HALF: HALF2 }) {
+  const CELL = 0.5, N2 = Math.round(HALF2 * 2 / CELL);
+  const { radius, height } = CONFIG.monster;
+  const solid = new Uint8Array(N2 * N2);
+  const index = (v) => max8(0, min5(N2 - 1, Math.floor((v + HALF2) / CELL)));
+  const centre = (id) => [-HALF2 + (Math.floor(id / N2) + 0.5) * CELL, -HALF2 + (id % N2 + 0.5) * CELL];
+  const cellAt = (x, z) => index(x) * N2 + index(z);
+  for (const b of colliders) {
+    if (everywhere.includes(b) || b.min[1] >= height || b.max[1] <= 0.05) continue;
+    for (let ix = index(b.min[0] - radius); ix <= index(b.max[0] + radius); ix++) {
+      for (let iz = index(b.min[2] - radius); iz <= index(b.max[2] + radius); iz++) {
+        const [x, z] = centre(ix * N2 + iz);
+        if (x > b.min[0] - radius && x < b.max[0] + radius && z > b.min[2] - radius && z < b.max[2] + radius) solid[ix * N2 + iz] = 1;
+      }
+    }
+  }
+  const free = (ix, iz) => ix >= 0 && iz >= 0 && ix < N2 && iz < N2 && !solid[ix * N2 + iz];
+  const canStep = (ix, iz, dx, dz) => free(ix + dx, iz + dz) && (!dx || !dz || free(ix + dx, iz) && free(ix, iz + dz));
+  function nearestFree(x, z) {
+    const cx = index(x), cz = index(z);
+    for (let r = 4; r <= 32; r *= 2) {
+      let best = -1, bestD = Infinity;
+      for (let ix = cx - r; ix <= cx + r; ix++) {
+        for (let iz = cz - r; iz <= cz + r; iz++) {
+          if (!free(ix, iz)) continue;
+          const [px, pz] = centre(ix * N2 + iz), d = Math.hypot(px - x, pz - z);
+          if (d < bestD) {
+            best = ix * N2 + iz;
+            bestD = d;
+          }
+        }
+      }
+      if (best >= 0) return best;
+    }
+    return -1;
+  }
+  const seen = new Int32Array(N2 * N2), from = new Int32Array(N2 * N2), queue = new Int32Array(N2 * N2);
+  let stamp = 0;
+  const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  function findPath(start, goal) {
+    stamp++;
+    const gx = Math.floor(goal / N2), gz = goal % N2;
+    seen[start] = stamp;
+    from[start] = -1;
+    queue[0] = start;
+    let best = start, bestD = Infinity;
+    for (let q = 0, end = 1; q < end; q++) {
+      const a = queue[q], ix = Math.floor(a / N2), iz = a % N2;
+      const d = (ix - gx) ** 2 + (iz - gz) ** 2;
+      if (d < bestD) {
+        best = a;
+        bestD = d;
+        if (!d) break;
+      }
+      for (const [dx, dz] of STEPS) {
+        const b = a + dx * N2 + dz;
+        if (!canStep(ix, iz, dx, dz) || seen[b] === stamp) continue;
+        seen[b] = stamp;
+        from[b] = a;
+        queue[end++] = b;
+      }
+    }
+    const path = [];
+    for (let n = best; n >= 0; n = from[n]) path.push(n);
+    return path.reverse();
+  }
+  function walkLine(a, x0, z0, x1, z1) {
+    const steps = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.1);
+    let ix = Math.floor(a / N2), iz = a % N2;
+    for (let i = 1; i <= steps; i++) {
+      const nx = index(lerp(x0, x1, i / steps)), nz = index(lerp(z0, z1, i / steps));
+      if (nx === ix && nz === iz) continue;
+      if (!canStep(ix, iz, nx - ix, nz - iz)) return -1;
+      ix = nx;
+      iz = nz;
+    }
+    return ix * N2 + iz;
+  }
+  function randomSpot(x, z, minD, maxD) {
+    for (let i = 0; i < 400; i++) {
+      const angle2 = Math.random() * PI7 * 2, d = lerp(minD, maxD, Math.random());
+      const px = x + cos7(angle2) * d, pz = z + sin7(angle2) * d;
+      if (Math.abs(px) < HALF2 - 1 && Math.abs(pz) < HALF2 - 1 && free(index(px), index(pz))) return cellAt(px, pz);
+    }
+    return nearestFree(-x, -z);
+  }
+  return { N: N2, solid, centre, cellAt, nearestFree, findPath, walkLine, randomSpot };
+}
+
+// host/monster.js
+var { sin: sin8, cos: cos8, max: max9, min: min6, PI: PI8, atan2: atan22, hypot, random } = Math;
+function createMonster(world2, nav2) {
+  const M = CONFIG.monster;
+  const m = {
+    pos: [0, 0, 0],
+    heading: 0,
+    speed: 0,
+    node: 0,
+    phase: "grace",
+    time: 0,
+    wait: M.startGrace,
+    mode: "patrol",
+    goal: null,
+    path: [],
+    repath: 0,
+    memory: 0,
+    modeTime: 0,
+    looking: 0,
+    target: null,
+    // id of the player it is after
+    checkSpot: null,
+    // the wardrobe it is staring at
+    victim: null,
+    // id of the player it is holding
+    grabFrom: [0, 0, 0],
+    aim: 0,
+    kind: "bite",
+    // how this catch ends: 'bite' or 'fling'
+    to: [0, 0, 0]
+    // where a thrown player comes to rest
+  };
+  const setPhase = (phase) => {
+    m.phase = phase;
+    m.time = 0;
+  };
+  const setMode = (mode) => {
+    m.mode = mode;
+    m.modeTime = 0;
+    m.repath = 0;
+  };
+  const turnTo = (angle2, rate, dt) => {
+    m.heading += angleDiff(m.heading, angle2) * (1 - Math.exp(-rate * dt));
+  };
+  const away = (pos) => hypot(pos[0] - m.pos[0], pos[2] - m.pos[2]);
+  const bearing = (pos) => atan22(pos[0] - m.pos[0], pos[2] - m.pos[2]);
+  m.reset = () => {
+    m.node = nav2.randomSpot(CONFIG.spawn[0], CONFIG.spawn[2], ...M.spawnDistance);
+    const [x, z] = nav2.centre(m.node);
+    m.pos = [x, 0, z];
+    m.heading = bearing(CONFIG.spawn);
+    m.path = [];
+    m.speed = m.repath = m.memory = m.modeTime = m.looking = 0;
+    m.mode = "patrol";
+    m.goal = m.checkSpot = m.target = m.victim = null;
+    m.wait = M.startGrace;
+    setPhase("grace");
+  };
+  const canSee = (p) => world2.clearLine([m.pos[0], m.pos[1] + 2.2, m.pos[2]], [p.pos[0], p.pos[1] + p.height * 0.5, p.pos[2]]);
+  function throwSpot() {
+    const [sx, sz] = [m.pos[0] + sin8(m.aim) * M.holdDistance, m.pos[2] + cos8(m.aim) * M.holdDistance];
+    let best = [sx, m.pos[1], sz], bestLength = 0;
+    for (const turn of [0, 0.4, -0.4, 0.8, -0.8, 0.2, -0.2, 0.6, -0.6]) {
+      const angle2 = m.aim + turn;
+      let [x, z, length] = [sx, sz, 0];
+      for (let d = 0.5; d <= M.flingDistance; d += 0.5) {
+        const nx = sx + sin8(angle2) * d, nz = sz + cos8(angle2) * d;
+        const open = !world2.overlaps([nx, m.pos[1], nz], CONFIG.height).length && world2.clearLine([x, m.pos[1] + 1, z], [nx, m.pos[1] + 1, nz]);
+        if (!open) break;
+        [x, z, length] = [nx, nz, d];
+      }
+      if (length > bestLength) {
+        bestLength = length;
+        best = [x, m.pos[1], z];
+      }
+      if (length >= M.flingDistance) break;
+    }
+    return best;
+  }
+  function catchPlayer(p) {
+    const wanted = bearing(p.pos);
+    m.aim = wanted;
+    const chest = [m.pos[0], m.pos[1] + 2.2, m.pos[2]];
+    for (let i = 0; i < 16; i++) {
+      const angle2 = wanted + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (PI8 / 8);
+      const at = (d, side) => [
+        m.pos[0] + sin8(angle2) * d + cos8(angle2) * side,
+        m.pos[1] + M.liftHeight,
+        m.pos[2] + cos8(angle2) * d - sin8(angle2) * side
+      ];
+      const roomy = [M.holdDistance, M.biteDistance].every((d) => [-0.1, 0, 0.1].every((side) => !world2.overlaps(at(d, side), CONFIG.height).length));
+      const spot = at(M.holdDistance, 0);
+      if (roomy && world2.clearLine(chest, [spot[0], spot[1] + 1, spot[2]])) {
+        m.aim = angle2;
+        break;
+      }
+    }
+    p.status = "caught";
+    p.wardrobe = null;
+    p.hidden = false;
+    p.peek = p.spotting = 0;
+    p.vel = [0, 0, 0];
+    m.victim = p.id;
+    m.target = m.checkSpot = null;
+    m.grabFrom = [...p.pos];
+    m.kind = random() < M.flingChance ? "fling" : "bite";
+    if (m.kind === "fling") m.to = throwSpot();
+    m.speed = 0;
+    setPhase("grab");
+  }
+  function tryCatch(alive) {
+    let best = null;
+    for (const p of alive) {
+      if (p.hidden || p.status !== "alive") continue;
+      const d = away(p.pos), dy = p.pos[1] - m.pos[1];
+      if (d <= M.reach && dy <= M.reachUp && dy >= -1.2 && (!best || d < away(best.pos)) && canSee(p)) best = p;
+    }
+    if (best) catchPlayer(best);
+  }
+  m.alert = (position, range) => {
+    if (m.mode === "hunt" || m.mode === "drag" || away(position) > range) return;
+    m.goal = [...position];
+    setMode("search");
+  };
+  function approach(p, mode) {
+    m.target = p.id;
+    m.checkSpot = p.wardrobe.i;
+    m.goal = world2.hides[m.checkSpot].point(CONFIG.hiding.depth + 1.35);
+    m.memory = m.looking = 0;
+    setMode(mode);
+  }
+  function canSpot(spot) {
+    const front = spot.point(CONFIG.hiding.depth + 0.06, 1.55);
+    const dx = front[0] - m.pos[0], dz = front[2] - m.pos[2];
+    const inFront = -(dx * spot.n[0] + dz * spot.n[1]) > 0;
+    if (!inFront || Math.abs(angleDiff(m.heading, atan22(dx, dz))) > 1.2 || hypot(dx, dz) > CONFIG.hiding.peekRange) return false;
+    return world2.clearLine([m.pos[0], 2.2, m.pos[2]], front);
+  }
+  function notices(p) {
+    if (p.hidden) return false;
+    if (M.alwaysKnows) return true;
+    const d = away(p.pos);
+    const range = M.sightRange * (p.low ? 0.6 : 1);
+    if (d < range && (Math.abs(angleDiff(m.heading, bearing(p.pos))) < 1.75 || d < 5) && canSee(p)) return true;
+    return d < M.hearRange && hypot(p.vel[0], p.vel[2]) > CONFIG.walkSpeed + 1;
+  }
+  const wander = () => {
+    m.goal = m.checkSpot = null;
+    m.looking = 0;
+    setMode("patrol");
+  };
+  function think(dt, alive) {
+    m.modeTime += dt;
+    const noticed = alive.filter(notices).sort((a, b) => away(a.pos) - away(b.pos));
+    const find = (id) => alive.find((p) => p.id === id);
+    let target = find(m.target);
+    if (m.mode === "hunt" && target?.hidden && !noticed.length) approach(target, "check");
+    for (const p of alive) {
+      const watched = p.hidden && p.peek > 0.5 && !noticed.length && canSpot(world2.hides[p.wardrobe.i]);
+      p.spotting = watched ? p.spotting + dt : max9(0, p.spotting - dt * 2);
+      if (p.spotting >= CONFIG.hiding.spotTime && m.mode !== "drag") approach(p, "drag");
+    }
+    target = find(m.target);
+    if (m.mode === "drag" && (!target?.wardrobe || target.wardrobe.phase === "leaving")) {
+      m.checkSpot = null;
+      if (target) {
+        setMode("hunt");
+        m.memory = M.memory;
+      } else wander();
+    }
+    if (m.mode === "check" && (!target || m.looking >= CONFIG.hiding.lookTime || m.modeTime > 14)) {
+      m.target = null;
+      wander();
+    }
+    if (noticed.length) {
+      let pick = noticed[0];
+      const current = noticed.find((p) => p.id === m.target);
+      if (current && away(pick.pos) > away(current.pos) * M.switchRatio) pick = current;
+      m.target = pick.id;
+      m.checkSpot = null;
+      m.looking = 0;
+      if (m.mode !== "hunt") setMode("hunt");
+      m.memory = M.memory;
+    } else m.memory = max9(0, m.memory - dt);
+    target = find(m.target);
+    const arrived = m.goal && away(m.goal) < 1.2;
+    if (m.mode === "hunt") {
+      if (m.memory > 0 && target) m.goal = [...target.pos];
+      else setMode("search");
+    } else if (m.mode === "search" && (arrived || m.modeTime > 15)) {
+      wander();
+    }
+    if (m.mode === "patrol" && (!m.goal || arrived || m.modeTime > 18)) {
+      m.target = null;
+      const out = alive.filter((p) => !p.hidden), pool = out.length ? out : alive;
+      const around = pool[Math.floor(random() * pool.length)];
+      const [x, z] = nav2.centre(nav2.randomSpot(around.pos[0], around.pos[2], ...around.hidden ? [16, 28] : [4, 20]));
+      m.goal = [x, 0, z];
+      setMode("patrol");
+    }
+  }
+  function chase(dt, alive, game) {
+    think(dt, alive);
+    const goal = m.goal;
+    if (!goal) {
+      m.speed = 0;
+      return;
+    }
+    const topSpeed = m.mode === "hunt" ? M.speed : m.mode === "patrol" ? M.patrolSpeed : M.searchSpeed;
+    if ((m.mode === "check" || m.mode === "drag") && away(goal) < 0.4) {
+      const spot = world2.hides[m.checkSpot];
+      turnTo(bearing(spot.pos), 7, dt);
+      m.speed = damp(m.speed, 0, 12, dt);
+      m.looking += dt;
+      const target = alive.find((p) => p.id === m.target);
+      if (m.mode === "drag" && m.looking > 0.7 && target?.hidden) {
+        game.dragOut(target);
+        catchPlayer(target);
+        return;
+      }
+      tryCatch(alive);
+      return;
+    }
+    m.repath -= dt;
+    if (m.repath <= 0 || !m.path.length) {
+      m.path = nav2.findPath(m.node, nav2.nearestFree(goal[0], goal[2]));
+      m.repath = 0.25;
+    }
+    while (m.path.length > 1 && m.path[0] === m.node) m.path.shift();
+    let [tx, tz] = nav2.centre(m.path[0] ?? m.node);
+    for (let i = min6(m.path.length, 16) - 1; i > 0; i--) {
+      const [x, z] = nav2.centre(m.path[i]);
+      if (nav2.walkLine(m.node, m.pos[0], m.pos[2], x, z) === m.path[i]) {
+        tx = x;
+        tz = z;
+        break;
+      }
+    }
+    if (away(goal) < 12 && nav2.walkLine(m.node, m.pos[0], m.pos[2], goal[0], goal[2]) >= 0) {
+      tx = goal[0];
+      tz = goal[2];
+    }
+    const dx = tx - m.pos[0], dz = tz - m.pos[2], dist = hypot(dx, dz);
+    m.speed = damp(m.speed, dist > 0.15 ? topSpeed : 0, 5, dt);
+    if (dist > 0.05) {
+      turnTo(atan22(dx, dz), 10, dt);
+      const move = min6(dist, m.speed * dt);
+      const x = m.pos[0] + dx / dist * move, z = m.pos[2] + dz / dist * move;
+      const node = nav2.walkLine(m.node, m.pos[0], m.pos[2], x, z);
+      if (node >= 0) {
+        m.pos[0] = x;
+        m.pos[2] = z;
+        m.node = node;
+      } else {
+        const [nx, nz] = nav2.centre(m.path[0] ?? m.node);
+        const ox = nx - m.pos[0], oz = nz - m.pos[2], len = hypot(ox, oz) || 1;
+        m.pos[0] += ox / len * min6(len, move);
+        m.pos[2] += oz / len * min6(len, move);
+        m.node = nav2.cellAt(m.pos[0], m.pos[2]);
+      }
+    }
+    tryCatch(alive);
+  }
+  m.release = () => {
+    m.victim = m.target = m.checkSpot = null;
+    m.goal = null;
+    m.memory = m.looking = 0;
+    m.wait = M.graceTime;
+    setMode("patrol");
+    setPhase("grace");
+  };
+  function holdVictim(dt, victim, game) {
+    turnTo(m.aim, 9, dt);
+    const pose = holdPose(m, m.grabFrom);
+    victim.pos = pose.pos;
+    victim.heading = pose.heading;
+    if (m.phase === "grab" && m.time >= M.grabTime) setPhase("lift");
+    else if (m.phase === "lift" && m.time >= M.liftTime) setPhase("hold");
+    else if (m.phase === "hold" && m.time >= (m.kind === "fling" ? M.flingHoldTime : M.holdTime)) setPhase(m.kind === "fling" ? "fling" : "kill");
+    else if (m.phase === "fling" && m.time >= flingTotal()) {
+      setPhase("dead");
+      game.died(victim);
+    } else if (m.phase === "kill" && m.time >= M.killTime) {
+      setPhase("dead");
+      game.died(victim);
+    } else if (m.phase === "dead" && m.time >= M.feastTime) m.release();
+  }
+  m.update = (dt, game) => {
+    m.time += dt;
+    const alive = game.players.filter((p) => p.status === "alive");
+    if (m.victim !== null) {
+      const victim = game.players.find((p) => p.id === m.victim);
+      if (victim) holdVictim(dt, victim, game);
+      else m.release();
+    } else if (m.phase === "grace") {
+      m.speed = 0;
+      if (alive.length) {
+        const nearest = alive.reduce((a, b) => away(b.pos) < away(a.pos) ? b : a);
+        turnTo(bearing(nearest.pos), 4, dt);
+      }
+      if (m.time >= m.wait) setPhase("chase");
+    } else if (alive.length) chase(dt, alive, game);
+    else m.speed = 0;
+  };
+  return m;
+}
+
+// host/tasks.js
+function placeTasks(world2) {
+  const T2 = CONFIG.tasks;
+  const { HALF: HALF2, near, overlaps } = world2;
+  function findSpot(onWall) {
+    const { cells, cellSize: S2, wallThickness: W } = CONFIG.map;
+    const cell = () => -HALF2 + (Math.floor(Math.random() * cells) + 0.5) * S2;
+    const x = cell(), z = cell();
+    if (!onWall) return overlaps([x, 0, z]).length ? null : { pos: [x, 0, z], facing: [0, 1] };
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].sort(() => Math.random() - 0.5);
+    for (const [dx, dz] of sides) {
+      const face = S2 / 2 - W / 2;
+      const solidWall = [-0.9, 0, 0.9].every((u) => near(x - S2, x + S2, z - S2, z + S2).some((b) => {
+        const px = x + dx * (face + 0.05) + dz * u, pz = z + dz * (face + 0.05) + dx * u;
+        return b.min[1] <= 0.1 && b.max[1] >= 3.2 && px > b.min[0] && px < b.max[0] && pz > b.min[2] && pz < b.max[2];
+      }));
+      const front = [x + dx * (face - 0.6), 0, z + dz * (face - 0.6)];
+      if (solidWall && !overlaps(front).length) return { pos: [x + dx * face, 0, z + dz * face], facing: [-dx, -dz] };
+    }
+    return null;
+  }
+  const items = [], used = [CONFIG.spawn];
+  const inDark = { power: 1, water: 2, terminal: 1 };
+  for (const [kind, info] of Object.entries(KINDS)) {
+    for (let n = 0; n < info.count; n++) {
+      const minSpawn = kind === "exit" ? T2.exitDistance : T2.minFromSpawn;
+      let spot = null, spacing = T2.spacing;
+      const needsDark = inDark[kind]-- > 0;
+      for (let tries = 0; !spot; tries++) {
+        if (tries % 400 === 399) spacing *= 0.8;
+        const s = findSpot(kind !== "water");
+        if (!s || needsDark && darkAt(s.pos[0], s.pos[2]) < 0.9) continue;
+        const away = (p) => Math.hypot(s.pos[0] - p[0], s.pos[2] - p[2]);
+        if (away(CONFIG.spawn) >= Math.min(minSpawn, spacing * 3) && used.every((p) => away(p) >= spacing)) spot = s;
+      }
+      used.push(spot.pos);
+      const code = Array.from({ length: T2.codeLength }, () => 1 + Math.floor(Math.random() * 4));
+      items.push({ kind, ...spot, code, done: false, progress: 0, noise: 0 });
+    }
+  }
+  return items;
+}
+
+// host/room.js
+var SPAWN_OFFSETS = [[0, 0], [1.1, 0], [-1.1, 0], [0, 1.1]];
+var number = (v, lo, hi, fallback = 0) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
+var round3 = (v) => Math.round(v * 1e3) / 1e3;
+function cleanName(name) {
+  return String(name ?? "").replace(/[\p{C}<>]/gu, "").replace(/\s+/g, " ").trim().slice(0, 16) || "Player";
+}
+function createRoom(code, world2, nav2, { solo = false } = {}) {
+  const players = /* @__PURE__ */ new Map();
+  const monster = createMonster(world2, nav2);
+  const half = world2.HALF;
+  let nextId = 1, sinceSnapshot = 0;
+  const room2 = {
+    code,
+    players,
+    monster,
+    state: "lobby",
+    host: null,
+    round: 0,
+    items: [],
+    clock: 0,
+    elapsed: 0,
+    results: null,
+    gone: []
+  };
+  const everyone = () => [...players.values()];
+  const broadcast = (message) => {
+    const text = JSON.stringify(message);
+    for (const p of players.values()) p.send(text);
+  };
+  const event = (k, details) => broadcast({ t: "event", k, ...details });
+  const roomMessage = () => ({
+    t: "room",
+    code,
+    solo,
+    state: room2.state,
+    host: room2.host,
+    players: everyone().map((p) => ({ id: p.id, name: p.name, colour: p.colour, status: p.status }))
+  });
+  const announce = () => broadcast(roomMessage());
+  const startMessage = (p) => ({
+    t: "start",
+    round: room2.round,
+    items: room2.items.map(({ kind, pos, facing, code: digits }) => ({ kind, pos, facing, code: digits })),
+    spawn: p.status === "alive" ? p.pos : null
+  });
+  const resultsMessage = () => ({ t: "over", ...room2.results });
+  room2.add = (send, rawName) => {
+    if (players.size >= CONFIG.net.maxPlayers) return null;
+    const taken = new Set(everyone().map((p2) => p2.colour));
+    const names = new Set(everyone().map((p2) => p2.name.toLowerCase()));
+    let name = cleanName(rawName);
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${cleanName(rawName).slice(0, 13)} ${n}`;
+    const p = {
+      id: nextId++,
+      name,
+      send,
+      colour: [0, 1, 2, 3].find((c) => !taken.has(c)),
+      status: room2.state === "lobby" ? "lobby" : "waiting",
+      pos: [...CONFIG.spawn],
+      vel: [0, 0, 0],
+      heading: Math.PI,
+      grounded: true,
+      low: false,
+      sliding: false,
+      side: 0,
+      airTime: 0,
+      height: CONFIG.height,
+      peek: 0,
+      use: false,
+      pressed: false,
+      stale: 0,
+      wardrobe: null,
+      hidden: false,
+      spotting: 0,
+      torch: false,
+      presses: 0,
+      beamYaw: Math.PI,
+      beamPitch: 0
+    };
+    players.set(p.id, p);
+    room2.host ??= p.id;
+    send(JSON.stringify({ t: "welcome", id: p.id, code }));
+    announce();
+    if (room2.state !== "lobby") p.send(JSON.stringify(startMessage(p)));
+    if (room2.state === "over") p.send(JSON.stringify(resultsMessage()));
+    return p;
+  };
+  room2.remove = (id) => {
+    const p = players.get(id);
+    if (!p) return;
+    if (room2.state === "playing" && p.status !== "waiting") {
+      room2.gone.push({ id: p.id, name: p.name, colour: p.colour, outcome: p.status === "escaped" ? "escaped" : p.status === "alive" ? "left" : "caught" });
+    }
+    players.delete(id);
+    if (monster.victim === id) monster.release();
+    if (room2.host === id) room2.host = players.keys().next().value ?? null;
+    if (players.size) announce();
+  };
+  room2.start = () => {
+    room2.round++;
+    room2.state = "playing";
+    room2.items = placeTasks(world2);
+    room2.elapsed = 0;
+    room2.results = null;
+    room2.gone = [];
+    monster.reset();
+    everyone().forEach((p, i) => {
+      const [x, z] = SPAWN_OFFSETS[i];
+      Object.assign(p, {
+        status: "alive",
+        pos: [CONFIG.spawn[0] + x, 0, CONFIG.spawn[2] + z],
+        vel: [0, 0, 0],
+        heading: Math.PI,
+        grounded: true,
+        low: false,
+        sliding: false,
+        side: 0,
+        airTime: 0,
+        height: CONFIG.height,
+        peek: 0,
+        use: false,
+        pressed: false,
+        stale: 0,
+        wardrobe: null,
+        hidden: false,
+        spotting: 0,
+        torch: false,
+        beamYaw: Math.PI,
+        beamPitch: 0
+      });
+    });
+    announce();
+    for (const p of players.values()) p.send(JSON.stringify(startMessage(p)));
+    broadcast(snapshot());
+  };
+  function end() {
+    const results2 = everyone().filter((p) => p.status !== "waiting").map((p) => ({ id: p.id, name: p.name, colour: p.colour, outcome: p.status === "escaped" ? "escaped" : "caught" })).concat(room2.gone);
+    room2.state = "over";
+    room2.results = { results: results2, time: room2.elapsed, escaped: results2.filter((r) => r.outcome === "escaped").length };
+    broadcast(snapshot());
+    announce();
+    broadcast(resultsMessage());
+  }
+  const canAct = (p) => room2.state === "playing" && p.status === "alive";
+  function finish(item, p) {
+    item.done = true;
+    monster.alert(p.pos, CONFIG.tasks.completeNoise);
+    event("done", { id: p.id, kind: item.kind });
+  }
+  function typeDigit(p, digit) {
+    if (!canAct(p) || p.wardrobe) return;
+    const item = itemInReach(room2.items, p.pos, p.grounded);
+    if (item?.kind !== "terminal") return;
+    if (item.code[item.progress] === digit) {
+      item.progress++;
+      if (item.progress === item.code.length) finish(item, p);
+    } else {
+      item.progress = 0;
+      monster.alert(p.pos, CONFIG.tasks.completeNoise);
+      event("wrong", { item: room2.items.indexOf(item) });
+    }
+  }
+  function hide(p, index) {
+    if (!canAct(p) || p.wardrobe || !p.grounded || p.pos[1] > 0.3) return;
+    const spot = world2.hides[index];
+    if (!spot || world2.findWardrobe(p.pos, 0.35) !== spot) return;
+    if (everyone().some((o) => o.wardrobe?.i === index)) return p.send(JSON.stringify({ t: "event", k: "occupied" }));
+    p.wardrobe = { i: index, phase: "entering", time: 0 };
+    p.vel = [0, 0, 0];
+    event("wardrobe", { id: p.id, i: index, phase: "entering" });
+  }
+  function unhide(p) {
+    if (!canAct(p) || p.wardrobe?.phase !== "inside") return;
+    Object.assign(p.wardrobe, { phase: "leaving", time: 0 });
+    p.hidden = false;
+    p.peek = 0;
+    event("wardrobe", { id: p.id, i: p.wardrobe.i, phase: "leaving" });
+  }
+  function report(p, m) {
+    if (!canAct(p) || m.r !== room2.round || !Array.isArray(m.p) || !Array.isArray(m.v)) return;
+    const limit = half + 1;
+    p.pos = [number(m.p[0], -limit, limit, p.pos[0]), number(m.p[1], -1, 10, p.pos[1]), number(m.p[2], -limit, limit, p.pos[2])];
+    p.vel = [number(m.v[0], -40, 40), number(m.v[1], -40, 40), number(m.v[2], -40, 40)];
+    p.heading = number(m.h, -1e3, 1e3, p.heading);
+    p.grounded = !!m.g;
+    p.low = !!m.low;
+    p.sliding = !!m.sl;
+    p.height = p.low ? CONFIG.lowHeight : CONFIG.height;
+    p.side = Math.sign(number(m.sd, -1, 1));
+    p.airTime = number(m.a, 0, 60);
+    p.peek = p.hidden ? number(m.pk, 0, 1) : 0;
+    p.use = !!m.e;
+    p.torch = !!m.to;
+    p.presses = number(m.tn, 0, 1e9, p.presses);
+    p.beamYaw = number(m.ty, -1e3, 1e3, p.beamYaw);
+    p.beamPitch = number(m.tv, -1.6, 1.6, p.beamPitch);
+    p.stale = 0;
+  }
+  room2.handle = (p, m) => {
+    if (m.t === "state") report(p, m);
+    else if (m.t === "use") {
+      if (canAct(p)) p.pressed = true;
+    } else if (m.t === "digit") typeDigit(p, m.d);
+    else if (m.t === "hide") hide(p, m.i);
+    else if (m.t === "unhide") unhide(p);
+    else if (m.t === "start") {
+      if (p.id === room2.host && room2.state === "lobby") room2.start();
+    } else if (m.t === "restart") {
+      if (solo && room2.state !== "lobby") room2.start();
+    } else if (m.t === "lobby" && room2.state === "over") {
+      room2.state = "lobby";
+      for (const other of players.values()) Object.assign(other, { status: "lobby", wardrobe: null });
+      announce();
+    }
+  };
+  const game = {
+    players: [],
+    dragOut(p) {
+      const i = p.wardrobe.i;
+      p.pos = world2.hides[i].point(CONFIG.hiding.depth + 0.45);
+      p.wardrobe = null;
+      p.hidden = false;
+      p.peek = 0;
+      event("pulled", { id: p.id, i, pos: p.pos });
+    },
+    died(p) {
+      p.status = "dead";
+      event("died", { id: p.id });
+      announce();
+    }
+  };
+  function updateTasks(dt) {
+    const worked = /* @__PURE__ */ new Set();
+    for (const p of players.values()) {
+      const using = p.use || p.pressed;
+      p.pressed = false;
+      if (!using || p.status !== "alive" || p.wardrobe) continue;
+      const item = itemInReach(room2.items, p.pos, p.grounded);
+      if (!item) continue;
+      if (item.kind === "water") finish(item, p);
+      else if (item.kind === "power" && !worked.has(item)) {
+        worked.add(item);
+        item.progress = Math.min(1, item.progress + dt / CONFIG.tasks.repairTime);
+        item.noise -= dt;
+        if (item.noise <= 0) {
+          monster.alert(p.pos, CONFIG.tasks.repairNoise);
+          item.noise = 1;
+        }
+        if (item.progress >= 1) finish(item, p);
+      } else if (item.kind === "exit" && isUnlocked(room2.items)) {
+        p.status = "escaped";
+        p.vel = [0, 0, 0];
+        event("escaped", { id: p.id });
+        announce();
+      }
+    }
+  }
+  function snapshot() {
+    return {
+      t: "snap",
+      r: room2.round,
+      time: round3(room2.clock),
+      elapsed: round3(room2.elapsed),
+      m: {
+        pos: monster.pos.map(round3),
+        heading: round3(monster.heading),
+        speed: round3(monster.speed),
+        phase: monster.phase,
+        ptime: round3(monster.time),
+        wait: monster.wait,
+        mode: monster.mode,
+        looking: round3(monster.looking),
+        victim: monster.victim,
+        target: monster.target,
+        from: monster.grabFrom.map(round3),
+        kind: monster.kind,
+        to: monster.to.map(round3)
+      },
+      p: everyone().map((p) => ({
+        id: p.id,
+        s: p.status,
+        p: p.pos.map(round3),
+        v: p.vel.map(round3),
+        h: round3(p.heading),
+        g: p.grounded,
+        low: p.low,
+        sl: p.sliding,
+        sd: p.side,
+        a: round3(p.airTime),
+        pk: round3(p.peek),
+        w: p.wardrobe && { i: p.wardrobe.i, phase: p.wardrobe.phase, time: round3(p.wardrobe.time) },
+        sp: round3(p.spotting),
+        to: p.torch,
+        tn: p.presses,
+        ty: round3(p.beamYaw),
+        tv: round3(p.beamPitch)
+      })),
+      items: room2.items.map((i) => [i.done ? 1 : 0, round3(i.progress)])
+    };
+  }
+  const sendSnapshot = () => broadcast(snapshot());
+  room2.tick = (dt) => {
+    room2.clock += dt;
+    if (room2.state !== "playing") return;
+    room2.elapsed += dt;
+    const H = CONFIG.hiding;
+    for (const p of players.values()) {
+      p.stale += dt;
+      if (p.stale > 0.5) {
+        p.vel = [0, 0, 0];
+        p.use = false;
+      }
+      const w = p.wardrobe;
+      if (w) {
+        w.time += dt;
+        if (w.phase === "entering" && w.time >= H.enterTime) {
+          w.phase = "inside";
+          w.time = 0;
+        } else if (w.phase === "leaving" && w.time >= H.enterTime) p.wardrobe = null;
+      }
+      p.hidden = p.wardrobe?.phase === "inside";
+    }
+    updateTasks(dt);
+    game.players = everyone();
+    monster.update(dt, game);
+    const busy2 = everyone().some((p) => p.status === "alive" || p.status === "caught");
+    if (!busy2 && monster.victim === null) return end();
+    sinceSnapshot += dt;
+    if (sinceSnapshot >= 1 / CONFIG.net.snapshotRate - 1e-6) {
+      sinceSnapshot = 0;
+      sendSnapshot();
+    }
+  };
+  return room2;
+}
+
+// host/session.js
+var MESSAGES_PER_SECOND = 400;
+var STEP = 1 / 60;
+var nav = null;
+function createSession(code, world2, { solo = false } = {}) {
+  nav ??= createNavGrid(world2);
+  const room2 = createRoom(code, world2, nav, { solo });
+  const links = /* @__PURE__ */ new Set();
+  let last2 = performance.now(), owed = 0, broken = false;
+  return {
+    room: room2,
+    // Returns the functions to call when this player sends something or disconnects
+    connect(link) {
+      let player2 = null, gone = false, count = 0, since = 0;
+      const fail = (message) => link.send(JSON.stringify({ t: "error", message }));
+      function leave() {
+        if (gone) return;
+        gone = true;
+        links.delete(link);
+        if (player2) room2.remove(player2.id);
+      }
+      links.add(link);
+      function receive(m) {
+        if (gone || broken || !m || typeof m !== "object") return;
+        const now = performance.now();
+        if (now - since >= 1e3) {
+          since = now;
+          count = 0;
+        }
+        if (++count > MESSAGES_PER_SECOND) return;
+        try {
+          if (m.t === "join") {
+            if (player2) return;
+            if (m.version !== CONFIG.online.version) {
+              fail("You and the host have different versions of the game. Both refresh the page and try again.");
+              return;
+            }
+            player2 = room2.add((text) => {
+              if (!gone) link.send(text);
+            }, m.name);
+            if (!player2) fail("That room is full.");
+          } else if (player2) room2.handle(player2, m);
+        } catch (error) {
+          console.error("Problem handling a message:", error);
+        }
+      }
+      return { receive, leave, joined: () => !!player2 };
+    },
+    // Call often; the game itself advances in fixed 1/60 s steps
+    tick(paused = false) {
+      const now = performance.now();
+      owed = paused ? 0 : Math.min(0.25, owed + (now - last2) / 1e3);
+      last2 = now;
+      for (; owed >= STEP && !broken; owed -= STEP) {
+        try {
+          room2.tick(STEP);
+        } catch (error) {
+          console.error("The game hit a problem:", error);
+          broken = true;
+        }
+      }
+      return !broken;
+    }
+  };
+}
+
+// public/client/ticker.js
+function startTicker(onTick) {
+  let timer = null, worker = null, stopped = false;
+  const fallback = () => {
+    if (!stopped && timer === null) timer = setInterval(onTick, 1e3 / 60);
+  };
+  try {
+    const url = URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 1000 / 60);"], { type: "text/javascript" }));
+    worker = new Worker(url);
+    worker.onmessage = () => {
+      if (!stopped) onTick();
+    };
+    worker.onerror = () => {
+      worker.terminate();
+      fallback();
+    };
+  } catch {
+    fallback();
+  }
+  return () => {
+    stopped = true;
+    worker?.terminate();
+    clearInterval(timer);
+  };
+}
+
+// public/client/net.js
+var O = CONFIG.online;
+var LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+var newCode = () => Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join("");
+var seconds = () => performance.now() / 1e3;
+var library = null;
+function loadScript(url) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = url;
+    script.onload = () => window.Peer ? resolve(window.Peer) : reject(new Error("did not start"));
+    script.onerror = () => {
+      script.remove();
+      reject(new Error("did not load"));
+    };
+    document.head.append(script);
+  });
+}
+function loadLibrary() {
+  library ??= (async () => {
+    for (const url of O.library) {
+      if (window.Peer) return window.Peer;
+      try {
+        return await loadScript(url);
+      } catch {
+      }
+    }
+    library = null;
+    throw new Error("Could not load the connection library. Check your internet and try again.");
+  })();
+  return library;
+}
+var relay = null;
+function loadRelay() {
+  if (!window.RELAY_URL) return null;
+  relay ??= (async () => {
+    try {
+      const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8e3);
+      const reply = await fetch(window.RELAY_URL, { signal: stop.signal });
+      clearTimeout(timer);
+      const servers = await reply.json();
+      if (!reply.ok || !Array.isArray(servers) || !servers.every((v) => v?.urls)) throw new Error(`unexpected reply ${reply.status}`);
+      return { iceServers: [{ urls: "stun:stun.l.google.com:19302" }, ...servers], sdpSemantics: "unified-plan" };
+    } catch (error) {
+      console.warn("The relay address did not work, so using the built-in servers:", error.message);
+      relay = null;
+      return null;
+    }
+  })();
+  return relay;
+}
+function newPeer(Peer, config, id) {
+  const options = { ...config && { config }, ...window.PEER_OPTIONS };
+  return id ? new Peer(id, options) : new Peer(options);
+}
+var REASONS = {
+  "peer-unavailable": "No room has that code. Check it, and make sure the host still has the game open.",
+  "browser-incompatible": "This browser can’t connect to other players. Try Chrome, Edge, Firefox or Safari."
+};
+var reason = (error) => REASONS[error?.type] ?? "Could not reach the connection service. Check your internet and try again. (code: no-service)";
+var FAILURES = {
+  "no-answer": "The host didn’t answer. Ask them to leave and create a new room, then use the new code.",
+  "no-relay": "Couldn’t connect to the host, and no relay server could be reached. Try another network, such as a phone hotspot.",
+  "blocked": "Reached a relay server but still couldn’t connect to the host. Try again, or swap who hosts."
+};
+var failure = (code) => `${FAILURES[code]} (code: ${code})`;
+var pause = (ms) => new Promise((r) => setTimeout(r, ms));
+function createNet(world2, onMessage2, onClose2, onService = () => {
+}) {
+  let current = null;
+  let attempt = 0;
+  function leave() {
+    attempt++;
+    const old = current;
+    current = null;
+    old?.close();
+  }
+  const deliver = (session, text) => queueMicrotask(() => {
+    if (current === session) onMessage2(JSON.parse(text));
+  });
+  function runGame(code, name, solo2) {
+    const game = createSession(code, world2, { solo: solo2 });
+    const session = {};
+    const me2 = game.connect({ send: (text) => deliver(session, text) });
+    const guests = /* @__PURE__ */ new Map();
+    let pinged = 0, checked = seconds();
+    const drop = (conn) => {
+      const guest = guests.get(conn);
+      if (!guest) return;
+      guests.delete(conn);
+      guest.link.leave();
+      try {
+        conn.close();
+      } catch {
+      }
+    };
+    const stop = startTicker(() => {
+      if (!game.tick(solo2 && document.hidden)) return fail("The game hit a problem and had to stop.");
+      const now = seconds();
+      if (now - checked > 5) for (const guest of guests.values()) guest.heard = now;
+      checked = now;
+      if (now - pinged < O.pingEvery) return;
+      pinged = now;
+      for (const [conn, guest] of guests) {
+        if (now - guest.heard > O.silence) drop(conn);
+        else if (conn.open) conn.send('{"t":"ping"}');
+      }
+    });
+    Object.assign(session, {
+      solo: solo2,
+      guests,
+      send: (message) => {
+        me2.receive(message);
+      },
+      accept(conn) {
+        const waiting = [];
+        conn.on("open", () => {
+          for (const text of waiting.splice(0)) conn.send(text);
+        });
+        const guest = {
+          heard: seconds(),
+          link: game.connect({ send: (text) => {
+            if (conn.open) conn.send(text);
+            else waiting.push(text);
+          } })
+        };
+        guests.set(conn, guest);
+        conn.on("data", (text) => {
+          guest.heard = seconds();
+          if (typeof text !== "string" || text.length > 4e3) return;
+          let m;
+          try {
+            m = JSON.parse(text);
+          } catch {
+            return;
+          }
+          if (m?.t === "leave") return drop(conn);
+          guest.link.receive(m);
+          if (m?.t === "join" && !guest.link.joined()) setTimeout(() => drop(conn), 1e3);
+        });
+        conn.on("close", () => drop(conn));
+        conn.on("error", () => drop(conn));
+      },
+      close() {
+        for (const conn of guests.keys()) if (conn.open) conn.send('{"t":"closed"}');
+        stop();
+        session.cleanup?.();
+        const peer = session.peer, open = [...guests.keys()];
+        setTimeout(() => {
+          open.forEach(drop);
+          peer?.destroy();
+        }, open.length ? 300 : 0);
+      }
+    });
+    function fail(why) {
+      if (current !== session) return;
+      leave();
+      onClose2(why);
+    }
+    current = session;
+    me2.receive({ t: "join", version: O.version, name });
+    return session;
+  }
+  async function solo(name) {
+    leave();
+    const session = runGame("SOLO", name, true);
+    session.send({ t: "start" });
+  }
+  async function create(name) {
+    leave();
+    const mine = ++attempt;
+    const Peer = await loadLibrary(), config = await loadRelay();
+    for (let tries = 0; tries < 5 && mine === attempt; tries++) {
+      const code = newCode(), peer = newPeer(Peer, config, O.prefix + code);
+      const taken = await new Promise((resolve, reject) => {
+        const done = () => {
+          clearTimeout(timer);
+          peer.off("open", opened);
+          peer.off("error", failed);
+        };
+        const opened = () => {
+          done();
+          resolve(false);
+        };
+        const failed = (error) => {
+          done();
+          peer.destroy();
+          if (error?.type === "unavailable-id") resolve(true);
+          else reject(new Error(reason(error)));
+        };
+        const timer = setTimeout(failed, O.joinTimeout * 1e3);
+        peer.on("open", opened);
+        peer.on("error", failed);
+      });
+      if (taken) continue;
+      if (mine !== attempt) return peer.destroy();
+      const session = runGame(code, name, false);
+      session.peer = peer;
+      peer.on("connection", (conn) => {
+        if (current !== session || session.guests.size >= 8) return conn.close();
+        session.accept(conn);
+      });
+      let retrying = null;
+      const reconnect = () => {
+        retrying = null;
+        if (current !== session || peer.destroyed || !peer.disconnected) return;
+        peer.reconnect();
+        retrying = setTimeout(reconnect, 5e3);
+      };
+      peer.on("disconnected", () => {
+        if (current !== session) return;
+        onService(false);
+        retrying ??= setTimeout(reconnect, 1e3);
+      });
+      peer.on("open", () => {
+        if (current === session) onService(true);
+      });
+      peer.on("error", (error) => console.warn("Connection service:", error.type));
+      const renew = () => {
+        if (!peer.destroyed && !peer.disconnected) peer.disconnect();
+      };
+      addEventListener("online", renew);
+      session.cleanup = () => removeEventListener("online", renew);
+      return;
+    }
+    if (mine === attempt) throw new Error("Could not make a room. Try again.");
+  }
+  async function join(code, name, onStatus = () => {
+  }) {
+    leave();
+    const mine = ++attempt;
+    const Peer = await loadLibrary(), config = await loadRelay();
+    for (let n = 1; mine === attempt; n++) {
+      if (n > 1) onStatus(`Still trying (${n} of ${O.joinTries})…`);
+      try {
+        return await tryJoin(Peer, config, code, name);
+      } catch (error) {
+        if (!error.retry || n >= (error.retry === "once" ? 2 : O.joinTries)) throw error;
+        await pause(1500);
+      }
+    }
+  }
+  function tryJoin(Peer, config, code, name) {
+    const peer = newPeer(Peer, config);
+    return new Promise((resolve, reject) => {
+      let conn = null, stop = null, welcomed = false, over = false, tried = false, answered = false;
+      const routes = /* @__PURE__ */ new Set();
+      let heard = seconds(), pinged = 0, checked = seconds();
+      const session = {
+        solo: false,
+        send: (message) => {
+          if (conn?.open) conn.send(JSON.stringify(message));
+        },
+        close() {
+          over = true;
+          stop?.();
+          clearTimeout(timer);
+          if (conn?.open) conn.send('{"t":"leave"}');
+          setTimeout(() => peer.destroy(), 200);
+        }
+      };
+      function end(why, retry = false) {
+        if (over || current !== session) return;
+        current = null;
+        session.close();
+        if (welcomed) onClose2(why);
+        else reject(Object.assign(new Error(why), { retry }));
+      }
+      const noRoute = () => end(failure(!answered ? "no-answer" : routes.has("relay") ? "blocked" : "no-relay"), true);
+      const dropped = () => welcomed ? end("Lost the connection to the host.") : tried ? noRoute() : end(reason(), true);
+      const timer = setTimeout(dropped, O.joinTimeout * 1e3);
+      current = session;
+      peer.on("error", (error) => {
+        if (welcomed || error.type === "webrtc") console.warn("Connection service:", error.type);
+        else if (error.type === "peer-unavailable") end(reason(error), "once");
+        else end(reason(error), error.type !== "browser-incompatible");
+      });
+      peer.once("open", () => {
+        if (over) return;
+        conn = peer.connect(O.prefix + code, { reliable: true, serialization: "json" });
+        tried = true;
+        const line = conn.peerConnection;
+        line?.addEventListener("icecandidate", (e) => {
+          if (e.candidate) routes.add(e.candidate.type);
+        });
+        line?.addEventListener("signalingstatechange", () => {
+          if (line.remoteDescription) answered = true;
+        });
+        conn.on("open", () => {
+          session.send({ t: "join", version: O.version, name });
+          heard = seconds();
+          stop = startTicker(() => {
+            const now = seconds();
+            if (now - checked > 5) heard = now;
+            checked = now;
+            if (now - heard > O.silence) return end("Lost the connection to the host.");
+            if (now - pinged >= O.pingEvery) {
+              pinged = now;
+              session.send({ t: "ping" });
+            }
+          });
+        });
+        conn.on("data", (text) => {
+          if (over || current !== session) return;
+          heard = seconds();
+          const m = JSON.parse(text);
+          if (m.t === "ping") return;
+          if (m.t === "closed") return end("The host closed the room.");
+          if (m.t === "error" && !welcomed) return end(m.message);
+          if (m.t === "welcome") {
+            welcomed = true;
+            clearTimeout(timer);
+            resolve();
+          }
+          onMessage2(m);
+        });
+        conn.on("close", dropped);
+        conn.on("error", dropped);
+      });
+    });
+  }
+  addEventListener("pagehide", leave);
+  return {
+    solo,
+    create,
+    join,
+    leave,
+    send(message) {
+      current?.send(message);
+    },
+    get connected() {
+      return !!current;
+    },
+    get session() {
+      return current;
+    }
+    // for the browser console
+  };
+}
+
+// public/client/torch.js
+import * as THREE7 from "three";
+var { sin: sin9, cos: cos9, max: max10, min: min7, PI: PI9 } = Math;
+var UPPER_ARM = 0.3;
+var FOREARM = 0.29;
+var RIGHT_SHOULDER = [-0.3, 0.52, 0];
+var TORCH_AT = [0.135, 0.44, 0.135];
+var BUTTON = [TORCH_AT[0], TORCH_AT[1] + 0.15, TORCH_AT[2] + 0.048];
+var HAND_RAISED = [-0.14, 0.4, 0.36];
+var vSub = (a, b) => a.map((v, i) => v - b[i]);
+var vDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+var vNorm = (a) => {
+  const l = Math.hypot(...a) || 1;
+  return a.map((v) => v / l);
+};
+var vCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function rightArmTo(target) {
+  const to = vSub(target, RIGHT_SHOULDER);
+  const d = max10(0.12, min7(UPPER_ARM + FOREARM - 1e-3, Math.hypot(...to)));
+  const bend = PI9 - Math.acos(max10(-1, min7(1, (UPPER_ARM ** 2 + FOREARM ** 2 - d * d) / (2 * UPPER_ARM * FOREARM))));
+  const axes = (along, side) => {
+    const x = vNorm(along), y = vNorm(vSub(side, x.map((v) => v * vDot(x, side))));
+    return [x, y, vCross(x, y)];
+  };
+  const have = axes([0, -UPPER_ARM - FOREARM * cos9(bend), FOREARM * sin9(bend)], [0, -1, 0]);
+  const want = axes(to, [-0.5, -1, 0.5]);
+  const m = (r, c) => want[0][r] * have[0][c] + want[1][r] * have[1][c] + want[2][r] * have[2][c];
+  return {
+    // the rotation as X, then Y, then Z angles
+    x: Math.atan2(-m(1, 2), m(2, 2)),
+    y: Math.asin(max10(-1, min7(1, m(0, 2)))),
+    z: Math.atan2(-m(0, 1), m(0, 0)),
+    elbow: -bend
+  };
+}
+function torchModel(parent) {
+  const mat = (c) => new THREE7.MeshStandardMaterial({ color: c, roughness: 0.5 });
+  const metal = mat(4147764), black = mat(1382170), red = mat(13124127);
+  const lens = new THREE7.MeshBasicMaterial({ color: 3159098 });
+  const group = new THREE7.Group();
+  parent?.add(group);
+  function part(w, h, d, material, x, y, z) {
+    const m = new THREE7.Mesh(new THREE7.BoxGeometry(w, h, d), material);
+    m.position.set(x, y, z);
+    group.add(m);
+    return m;
+  }
+  part(0.036, 0.24, 0.012, black, 0, 0, -4e-3);
+  part(0.062, 0.135, 0.062, metal, 0, -0.01, 0.036);
+  part(0.07, 0.022, 0.07, black, 0, -0.084, 0.036);
+  part(0.084, 0.076, 0.088, metal, 0, 0.092, 0.05);
+  part(0.074, 0.066, 0.012, black, 0, 0.092, 0.094);
+  const glass = part(0.056, 0.05, 8e-3, lens, 0, 0.092, 0.102);
+  const button = part(0.034, 0.022, 0.034, red, 0, 0.14, 0.048);
+  return { group, glass, button, lens };
+}
+function handModel(camera2, shirtColour) {
+  const held2 = new THREE7.Group();
+  camera2.add(held2);
+  const model = torchModel(held2);
+  model.group.rotation.y = PI9 - 0.5;
+  const hand = new THREE7.Group();
+  hand.rotation.order = "YXZ";
+  hand.rotation.set(0.5, 0.95, 0);
+  held2.add(hand);
+  const skin = new THREE7.MeshStandardMaterial({ color: 15185039, roughness: 0.7 });
+  const shirt = new THREE7.MeshStandardMaterial({ color: shirtColour, roughness: 0.7 });
+  for (const [w, h, d, material, y, z] of [
+    [0.035, 0.035, 0.07, skin, -0.012, 0.03],
+    [0.085, 0.07, 0.09, skin, 0, 0.1],
+    [0.07, 0.065, 0.2, skin, 0, 0.24],
+    [0.095, 0.09, 0.3, shirt, 0, 0.48]
+  ]) {
+    const m = new THREE7.Mesh(new THREE7.BoxGeometry(w, h, d), material);
+    m.position.set(0, y, z);
+    hand.add(m);
+  }
+  held2.visible = false;
+  return { held: held2, hand, model, shirt };
+}
+function createTorch({ scene: scene2, world: world2, camera: camera2 = null, own = false }) {
+  const T2 = CONFIG.torch;
+  const { raycast } = world2;
+  const worn = torchModel(null);
+  worn.group.position.set(...TORCH_AT);
+  const beam = new THREE7.SpotLight(16773590, 0, T2.range, T2.angle, 0.6, 1.15);
+  beam.castShadow = true;
+  beam.shadow.mapSize.set(own ? 1024 : 512, own ? 1024 : 512);
+  Object.assign(beam.shadow.camera, { near: 0.45, far: T2.range });
+  beam.shadow.bias = -4e-4;
+  beam.shadow.normalBias = 0.03;
+  scene2.add(beam, beam.target);
+  const lights = [beam];
+  const spill = own ? new THREE7.SpotLight(16770749, 0, 11, 1.15, 1, 1.2) : null;
+  if (spill) {
+    scene2.add(spill, spill.target);
+    lights.push(spill);
+  }
+  const view1 = own ? handModel(camera2, 16752430) : null;
+  const selfLamp = { value: new THREE7.Vector3(0, -1e3, 0) };
+  const materials = /* @__PURE__ */ new Set();
+  const lensPosition = new THREE7.Vector3();
+  let rig = null, aim = null;
+  const torch = { on: false, time: -1, clicked: false, strength: 0, beam, spill };
+  const pressing = () => torch.time >= 0;
+  const reach = () => !pressing() ? 0 : easeInOut(clamp01(torch.time / (T2.clickAt - 0.07))) * (1 - easeInOut(clamp01((torch.time - T2.clickAt - 0.12) / (T2.pressTime - T2.clickAt - 0.12))));
+  const push = () => pressing() ? max10(0, 1 - Math.abs(torch.time - T2.clickAt) / 0.08) : 0;
+  torch.attach = (character, colour) => {
+    rig = character;
+    rig.spine.add(worn.group);
+    materials.clear();
+    const collect = (node) => {
+      if (node.material?.emissive) materials.add(node.material);
+      node.children?.forEach(collect);
+    };
+    collect(rig.root);
+    if (view1) {
+      view1.shirt.color.setHex(colour);
+      collect(view1.held);
+    }
+    for (const m of materials) {
+      m.defines = { ...m.defines, SELF_LAMP: "" };
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.selfLamp = selfLamp;
+      };
+      m.customProgramCacheKey = () => "self-lamp";
+      m.needsUpdate = true;
+    }
+  };
+  torch.press = () => {
+    if (pressing()) return false;
+    Object.assign(torch, { time: 0, clicked: false });
+    return true;
+  };
+  torch.cancel = () => {
+    torch.time = -1;
+  };
+  torch.reset = () => {
+    torch.on = false;
+    torch.time = -1;
+    torch.strength = 0;
+    aim = null;
+  };
+  torch.update = (dt) => {
+    if (!pressing()) return;
+    torch.time += dt;
+    if (!torch.clicked && torch.time >= T2.clickAt) {
+      torch.clicked = true;
+      torch.on = !torch.on;
+    }
+    if (torch.time >= T2.pressTime) torch.time = -1;
+  };
+  torch.pose = (body, pose) => {
+    const r = reach();
+    body.head.rotation.y = 0;
+    if (!r) return;
+    const raised = rightArmTo(HAND_RAISED);
+    const on = rightArmTo([BUTTON[0], BUTTON[1] - 0.022 * push(), BUTTON[2] - 0.012 * push()]);
+    const rest = { x: pose.shRx, y: 0, z: pose.shRz, elbow: pose.elR };
+    const [a, b, k] = r < 0.5 ? [rest, raised, r * 2] : [raised, on, r * 2 - 1];
+    body.armR.shoulder.rotation.set(lerp(a.x, b.x, k), lerp(a.y, b.y, k), lerp(a.z, b.z, k));
+    body.armR.elbow.rotation.x = lerp(a.elbow, b.elbow, k);
+    body.head.rotation.y = 0.55 * r;
+    body.head.rotation.x = pose.headX + 0.25 * r;
+  };
+  torch.hide = () => {
+    for (const light of lights) light.intensity = 0;
+    beam.shadow.autoUpdate = false;
+    if (view1) view1.held.visible = false;
+    selfLamp.value.set(0, -1e3, 0);
+    torch.strength = 0;
+    aim = null;
+  };
+  torch.render = (dt, who, viewer) => {
+    const r = reach(), p = push(), captured = !!who.mouth;
+    const dark = darkAt(who.pos[0], who.pos[2]);
+    for (const model of view1 ? [worn, view1.model] : [worn]) {
+      model.lens.color.setHex(torch.on ? 16774876 : 3159098);
+      if (!torch.on) model.lens.color.multiplyScalar?.(1 - 0.75 * dark);
+      model.button.position.y = 0.14 - 0.012 * p;
+    }
+    if (view1) {
+      view1.held.visible = r > 0 && !captured && !!(who.firstPerson || who.wardrobe);
+      view1.held.position.set(-0.16, lerp(-0.5, -0.23, r), -0.46);
+      view1.hand.position.set(lerp(0.42, 0.012, r), lerp(-0.2, 0.15, r) - 0.014 * p, lerp(0.16, 0.012, r));
+    }
+    for (const m of materials) m.emissive?.copy(m.color).multiplyScalar(0.025 * dark);
+    rig.root.updateMatrixWorld(true);
+    worn.glass.getWorldPosition(lensPosition);
+    let from = [lensPosition.x, lensPosition.y, lensPosition.z];
+    if (!captured && !who.wardrobe) {
+      const middle = [who.pos[0], from[1], who.pos[2]], out = vSub(from, middle), far = Math.hypot(...out) + 0.1;
+      const way = vNorm(out), free = raycast(middle, way, far, 0);
+      if (free < far) from = middle.map((v, i) => v + way[i] * max10(0, free - 0.1));
+    }
+    let dir;
+    if (captured) dir = vNorm(vSub(who.mouth, from));
+    else dir = [sin9(who.yaw) * cos9(who.pitch), sin9(who.pitch), cos9(who.yaw) * cos9(who.pitch)];
+    aim = aim ? vNorm(aim.map((v, i) => damp(v, dir[i], 16, dt))) : dir;
+    let back = 0;
+    if (!captured && !who.wardrobe) {
+      const short = 0.9 - raycast(from, aim, 0.9, 0);
+      if (short > 0) back = max10(0, min7(short, raycast(from, aim.map((v) => -v), short + 0.1, 0) - 0.1));
+      from = from.map((v, i) => v - aim[i] * back);
+    }
+    beam.shadow.camera.near = 0.45 + back;
+    beam.shadow.camera.updateProjectionMatrix?.();
+    const side = vNorm([aim[2], 0, -aim[0]]);
+    const room2 = [-0.35, 0, 0.35].reduce((sum, k) => sum + raycast(from, vNorm(aim.map((v, i) => v + side[i] * k)), 6, 0) / 3, 0);
+    const strength = !torch.on ? 0 : who.wardrobe ? 0.03 : max10(0.08, Math.pow(room2 / 6, 1.15));
+    torch.strength = damp(torch.strength, strength, torch.on ? 20 : 60, dt);
+    beam.intensity = torch.on ? T2.brightness * torch.strength : 0;
+    if (spill) spill.intensity = torch.on ? T2.brightness * 0.09 * (who.wardrobe ? torch.strength : max10(0.3, torch.strength)) : 0;
+    beam.shadow.autoUpdate = torch.on;
+    for (const light of lights) {
+      light.position.set(...from);
+      light.target.position.set(from[0] + aim[0] * 5, from[1] + aim[1] * 5, from[2] + aim[2] * 5);
+    }
+    selfLamp.value.set(...from).applyMatrix4?.(viewer.matrixWorldInverse);
+    if (spill && captured && dark > 0) {
+      spill.position.set(viewer.position.x, viewer.position.y + 0.3, viewer.position.z);
+      spill.target.position.set(...who.mouth);
+      spill.intensity = 3.5 * dark;
+      for (const m of materials) m.emissive?.copy(m.color).multiplyScalar(0.09 * dark);
+    }
+  };
+  torch.hide();
+  return torch;
+}
+
+// public/client/main.js
+var { max: max11, min: min8, sin: sin10, cos: cos10, PI: PI10 } = Math;
+var $ = (id) => document.getElementById(id);
+var css = (colour) => "#" + colour.toString(16).padStart(6, "0");
+var world = createWorld();
+var level = buildLevel(world);
+var tasksView = createTasksView(world);
+var monsterView = createMonsterView(scene);
+var timeline = createTimeline(CONFIG.net.delay);
+scene.add(camera);
+var myTorch = createTorch({ scene, world, camera, own: true });
+var spareTorches = [];
+var presses = 0;
+var keys = /* @__PURE__ */ new Set();
+var view = { yaw: 0, pitch: -0.25, firstPerson: false, distance: CONFIG.cameraDistance, currentDistance: CONFIG.cameraDistance };
+var input = { jump: 0, slide: 0, peekHeld: false, dragging: false, torchOn: false };
+var cameraRig = createCameraRig({ camera, world, view });
+var myRig = null;
+var myAnimator = null;
+var myColour = -1;
+var animator = { update: (...a) => myAnimator?.update(...a), land: (v) => myAnimator?.land(v) };
+var player = createPlayer({ world, view, keys, input, animator, setDoor: level.setDoor });
+var me = player.state;
+player.respawn(CONFIG.spawn);
+function makeMyRig(colour) {
+  if (colour === myColour) return;
+  if (myRig) scene.remove(myRig.root);
+  myColour = colour;
+  myRig = createCharacter(CONFIG.colours[colour]);
+  myTorch.attach(myRig, CONFIG.colours[colour]);
+  myAnimator = createAnimator(myRig, myTorch.pose);
+  scene.add(myRig.root);
+}
+var net = createNet(world, onMessage, onClose, (reachable) => {
+  $("servicenote").hidden = reachable;
+});
+var myId = null;
+var room = null;
+var screen = "menu";
+var playing = false;
+var round = 0;
+var status = "lobby";
+var held = false;
+var grabFrom = [0, 0, 0];
+var watching = null;
+var results = null;
+var mapOpen = false;
+var wrongTimer = 0;
+var escapedTimer = 0;
+var toastTimer = 0;
+var sendTimer = 0;
+var drawn = null;
+var remotes = /* @__PURE__ */ new Map();
+var forcedDoors = /* @__PURE__ */ new Set();
+var remoteDoors = /* @__PURE__ */ new Set();
+var mv = {
+  pos: [0, 0, 0],
+  heading: 0,
+  speed: 0,
+  phase: "grace",
+  time: 0,
+  wait: 0,
+  mode: "patrol",
+  looking: 0,
+  victim: null,
+  target: null,
+  from: [0, 0, 0],
+  kind: "bite",
+  to: [0, 0, 0],
+  clock: 0,
+  step: 0,
+  mouth: [0, 0, 0]
+};
+var person = (id) => room?.players.find((p) => p.id === id);
+var nameOf = (id) => person(id)?.name ?? "someone";
+var canControl = () => playing && status === "alive" && !held;
+var myTurn = () => held || status === "alive" || status === "caught";
+function show(next) {
+  screen = next;
+  for (const id of ["menu", "lobby"]) $(id).hidden = id !== next;
+  $("gameui").hidden = next !== "game";
+}
+function toast(text) {
+  $("toast").textContent = text;
+  toastTimer = 3;
+}
+function releaseMouse() {
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+var nameInput = $("name");
+var codeInput = $("roomcode");
+try {
+  nameInput.value = localStorage.getItem("backrooms-name") || "";
+} catch {
+}
+codeInput.value = (new URLSearchParams(location.search).get("room") || "").toUpperCase().slice(0, 4);
+var busy = false;
+async function enter(action, waiting) {
+  if (busy) return;
+  busy = true;
+  $("menuerror").textContent = "";
+  $("menustatus").textContent = waiting;
+  for (const id of ["solo", "create", "join"]) $(id).disabled = true;
+  try {
+    localStorage.setItem("backrooms-name", nameInput.value);
+  } catch {
+  }
+  try {
+    await action();
+  } catch (error) {
+    $("menuerror").textContent = error.message;
+  }
+  busy = false;
+  $("menustatus").textContent = "";
+  for (const id of ["solo", "create", "join"]) $(id).disabled = false;
+}
+var createRoom2 = () => {
+  $("servicenote").hidden = true;
+  return enter(() => net.create(nameInput.value), "Making a room…");
+};
+function joinTyped() {
+  const code = codeInput.value.trim().toUpperCase();
+  if (code.length !== 4) {
+    $("menuerror").textContent = "Type the 4-letter room code.";
+    return;
+  }
+  enter(() => net.join(code, nameInput.value, (text) => {
+    $("menustatus").textContent = text;
+  }), "Connecting to the host…");
+}
+$("solo").addEventListener("click", () => enter(() => net.solo(nameInput.value), "Starting…"));
+$("create").addEventListener("click", createRoom2);
+$("join").addEventListener("click", joinTyped);
+codeInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") joinTyped();
+});
+nameInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") codeInput.value ? joinTyped() : createRoom2();
+});
+$("start").addEventListener("click", () => net.send({ t: "start" }));
+$("again").addEventListener("click", () => {
+  net.send({ t: room?.solo ? "restart" : "lobby" });
+  $("again").blur();
+});
+for (const id of ["lobbyleave", "leave", "overleave"]) {
+  $(id).addEventListener("click", () => {
+    net.leave();
+    toMenu("");
+  });
+}
+var webAddress = location.protocol.startsWith("http");
+var inviteLink = () => `${location.origin}${location.pathname}?room=${room.code}`;
+$("copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(inviteLink());
+    $("copy").textContent = "Copied";
+  } catch {
+    $("invite").textContent = inviteLink();
+  }
+});
+function renderLobby() {
+  if (!room) return;
+  $("code4").textContent = room.code;
+  $("invite").textContent = webAddress ? "Send friends the invite link, or have them open this page and type the code." : "Send friends this game file. They open it and type the code.";
+  $("copy").hidden = !webAddress;
+  $("copy").textContent = "Copy invite link";
+  $("hostnote").hidden = room.host !== myId;
+  $("players").replaceChildren(...room.players.map((p) => {
+    const li = document.createElement("li"), dot = document.createElement("i"), label = document.createElement("span");
+    dot.style.background = css(CONFIG.colours[p.colour]);
+    label.textContent = p.name + (p.id === myId ? " (you)" : "") + (p.id === room.host ? " · host" : "");
+    li.append(dot, label);
+    return li;
+  }));
+  $("count").textContent = `${room.players.length} of ${CONFIG.net.maxPlayers} players`;
+  $("start").hidden = room.host !== myId;
+  $("waiting").hidden = room.host === myId;
+  $("waiting").textContent = `Waiting for ${nameOf(room.host)} to start…`;
+}
+function clearRound() {
+  playing = false;
+  held = false;
+  results = drawn = null;
+  for (const id of [...remotes.keys()]) removeRemote(id);
+  myTorch.reset();
+  myTorch.hide();
+  for (let i = 0; i < world.hides.length; i++) level.setDoor(i, 0);
+  forcedDoors.clear();
+  remoteDoors.clear();
+  keys.clear();
+  timeline.reset();
+}
+function beginRound(message) {
+  clearRound();
+  playing = true;
+  round = message.round;
+  status = message.spawn ? "alive" : "waiting";
+  watching = null;
+  mapOpen = false;
+  wrongTimer = escapedTimer = toastTimer = sendTimer = 0;
+  tasksView.place(message.items);
+  monsterView.reset();
+  makeMyRig(person(myId).colour);
+  player.respawn(message.spawn || CONFIG.spawn);
+  view.yaw = 0;
+  view.pitch = -0.25;
+  camera.position.set(me.pos[0], 2, me.pos[2] + 3);
+  $("over").hidden = true;
+  const solo = !!room?.solo;
+  for (const id of ["teamtitle", "team", "deathnote", "winnote"]) $(id).hidden = solo;
+  $("restartkey").hidden = !solo;
+  document.activeElement?.blur();
+  show("game");
+}
+function showResults(message) {
+  results = message;
+  releaseMouse();
+  const n = message.escaped;
+  $("overtitle").textContent = n ? n === message.results.length ? "Everyone escaped" : `${n} escaped` : "Nobody escaped";
+  $("overtitle").classList.toggle("good", n > 0);
+  $("overtime").textContent = `Time: ${formatTime(message.time)}`;
+  $("results").replaceChildren(...message.results.map((r) => {
+    const li = document.createElement("li"), dot = document.createElement("i"), label = document.createElement("span");
+    dot.style.background = css(CONFIG.colours[r.colour]);
+    label.textContent = `${r.name}: ${{ escaped: "escaped", caught: "caught", left: "left the game" }[r.outcome]}`;
+    li.append(dot, label);
+    return li;
+  }));
+  $("again").textContent = room?.solo ? "Play again" : "Back to lobby";
+  $("overleave").textContent = room?.solo ? "Main menu" : "Leave";
+  if (room?.solo) {
+    $("overtitle").textContent = n ? "You escaped" : "You died";
+    $("results").replaceChildren();
+  }
+  $("over").hidden = false;
+}
+function onEvent(e) {
+  const mine = e.id === myId;
+  if (e.k === "wardrobe") {
+    if (e.phase === "entering") forcedDoors.delete(e.i);
+    if (mine && canControl()) {
+      if (e.phase === "entering") player.enterWardrobe(e.i);
+      else player.leaveWardrobe();
+    }
+  } else if (e.k === "pulled") {
+    forcedDoors.add(e.i);
+    level.setDoor(e.i, 1.9);
+    if (mine) player.pullOut(e.pos);
+  } else if (e.k === "wrong") wrongTimer = 1;
+  else if (e.k === "occupied") toast("Someone is already in there.");
+  else if (e.k === "done") {
+    const what = { power: "restored power", water: "picked up almond water", terminal: "rebooted a terminal" }[e.kind];
+    toast(`${mine ? "You" : nameOf(e.id)} ${what}.`);
+  } else if (e.k === "escaped") {
+    if (mine) {
+      status = "escaped";
+      escapedTimer = 3;
+      keys.clear();
+    } else toast(`${nameOf(e.id)} escaped!`);
+  } else if (e.k === "died") {
+    if (mine) status = "dead";
+    else toast(`${nameOf(e.id)} was caught.`);
+  }
+}
+function onMessage(m) {
+  if (m.t === "welcome") myId = m.id;
+  else if (m.t === "room") {
+    room = m;
+    if (m.state === "lobby" && !m.solo) {
+      if (playing) {
+        clearRound();
+        releaseMouse();
+      }
+      if (screen !== "lobby") show("lobby");
+    }
+    renderLobby();
+  } else if (m.t === "start") beginRound(m);
+  else if (m.t === "snap") {
+    if (!playing || m.r !== round) return;
+    timeline.push(m, performance.now() / 1e3);
+    status = m.p.find((p) => p.id === myId)?.s ?? status;
+    tasksView.apply(m.items);
+  } else if (m.t === "event") onEvent(m);
+  else if (m.t === "over") showResults(m);
+  else if (m.t === "error") $("menuerror").textContent = m.message;
+}
+function toMenu(message) {
+  clearRound();
+  releaseMouse();
+  room = myId = null;
+  $("over").hidden = true;
+  $("menuerror").textContent = message;
+  show("menu");
+}
+function onClose(why) {
+  toMenu(why);
+}
+function sendState() {
+  const beam = beamAim();
+  net.send({
+    t: "state",
+    r: round,
+    p: me.pos,
+    v: me.vel,
+    h: me.heading,
+    g: me.grounded,
+    low: me.low,
+    sl: me.sliding,
+    sd: me.side,
+    a: me.airTime,
+    pk: me.peek,
+    e: keys.has("KeyE"),
+    to: myTorch.on,
+    tn: presses,
+    ty: beam.yaw,
+    tv: beam.pitch
+  });
+  sendTimer = 0;
+}
+function beamAim() {
+  const eyes = view.firstPerson || me.wardrobe;
+  return eyes ? { yaw: view.yaw + PI10, pitch: view.pitch } : { yaw: me.heading, pitch: max11(-0.7, min8(0.5, view.pitch * 0.8 + 0.08)) };
+}
+var activeTask = () => canControl() && !me.wardrobe ? itemInReach(tasksView.items, me.pos, me.grounded) : null;
+var usableWardrobe = () => canControl() && !me.wardrobe && me.grounded && me.pos[1] < 0.3 && !activeTask() ? world.findWardrobe(me.pos) : null;
+function use() {
+  if (me.wardrobe) {
+    if (me.wardrobe.phase === "inside") net.send({ t: "unhide" });
+    return;
+  }
+  const spot = usableWardrobe();
+  sendState();
+  net.send(spot ? { t: "hide", i: spot.index } : { t: "use" });
+}
+var candidates = () => drawn ? drawn.players.filter((p) => p.id !== myId && (p.s === "alive" || p.s === "caught" || p.id === mv.victim)) : [];
+function nextTarget() {
+  const list = candidates();
+  if (list.length) watching = list[(list.findIndex((p) => p.id === watching) + 1) % list.length].id;
+}
+var GAME_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "ShiftLeft", "ShiftRight", "KeyC", "KeyE", "KeyT"];
+var helpToggle = $("helptoggle");
+function showControls(visible) {
+  $("help").hidden = !visible;
+  helpToggle.textContent = `${visible ? "Hide" : "Show"} controls (H)`;
+  helpToggle.setAttribute("aria-expanded", visible);
+  try {
+    localStorage.setItem("hideControls", visible ? "" : "1");
+  } catch {
+  }
+}
+helpToggle.addEventListener("click", () => {
+  showControls($("help").hidden);
+  helpToggle.blur();
+});
+try {
+  if (localStorage.getItem("hideControls")) showControls(false);
+} catch {
+}
+addEventListener("keydown", (e) => {
+  if (screen !== "game" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === "KeyH" && !e.repeat) showControls($("help").hidden);
+  if (e.code === "KeyR" && !e.repeat && room?.solo) net.send({ t: "restart" });
+  if (results) return;
+  if (GAME_KEYS.includes(e.code) || e.code === "Tab") e.preventDefault();
+  keys.add(e.code);
+  if (e.repeat) return;
+  if (e.code === "KeyV") view.firstPerson = !view.firstPerson;
+  if (e.code === "Tab") mapOpen = !mapOpen;
+  if (e.code === "Space" && !myTurn()) nextTarget();
+  if (!canControl()) return;
+  if (e.code === "Space") input.jump = CONFIG.jumpBuffer;
+  if (e.code === "KeyC") input.slide = CONFIG.slideBuffer;
+  if (e.code === "KeyE") use();
+  if (e.code === "KeyT" && myTorch.press()) presses++;
+  const digit = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
+  if (digit && activeTask()?.kind === "terminal") {
+    sendState();
+    net.send({ t: "digit", d: Number(digit[1]) });
+  }
+});
+addEventListener("keyup", (e) => keys.delete(e.code));
+addEventListener("blur", () => {
+  keys.clear();
+  input.dragging = input.peekHeld = false;
+});
+function look(dx, dy) {
+  if (!playing || held || results) return;
+  view.yaw -= dx * CONFIG.mouseSensitivity;
+  const limit = view.firstPerson && myTurn() ? [-1.5, 1.5] : [-1.25, 0.9];
+  view.pitch = max11(limit[0], min8(limit[1], view.pitch - dy * CONFIG.mouseSensitivity));
+}
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+addEventListener("mouseup", (e) => {
+  if (e.button === 2) input.peekHeld = false;
+});
+canvas.addEventListener("mousedown", (e) => {
+  if (e.button === 2) input.peekHeld = true;
+});
+canvas.addEventListener("pointerdown", (e) => {
+  if (screen !== "game") return;
+  input.dragging = true;
+  if (document.pointerLockElement !== canvas) canvas.setPointerCapture?.(e.pointerId);
+  if (e.pointerType === "mouse" && document.pointerLockElement !== canvas) {
+    try {
+      canvas.requestPointerLock()?.catch?.(() => {
+      });
+    } catch {
+    }
+  }
+});
+addEventListener("pointerup", () => input.dragging = false);
+addEventListener("pointercancel", () => input.dragging = false);
+addEventListener("pointermove", (e) => {
+  if (input.dragging || document.pointerLockElement === canvas) look(e.movementX, e.movementY);
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  view.distance = max11(1.8, min8(8, view.distance + Math.sign(e.deltaY) * 0.4));
+}, { passive: false });
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+function remote(info) {
+  let r = remotes.get(info.id);
+  if (!r) {
+    const rig = createCharacter(CONFIG.colours[info.colour]);
+    const tag = createNameTag(info.name, CONFIG.colours[info.colour]);
+    scene.add(rig.root, tag);
+    const torch = spareTorches.pop() ?? createTorch({ scene, world });
+    torch.reset();
+    torch.attach(rig, CONFIG.colours[info.colour]);
+    r = {
+      rig,
+      tag,
+      torch,
+      animator: createAnimator(rig, torch.pose),
+      lean: 0,
+      pos: null,
+      grounded: true,
+      air: 0,
+      fall: 0,
+      state: null,
+      presses: null,
+      shown: false,
+      colour: info.colour
+    };
+    remotes.set(info.id, r);
+  }
+  return r;
+}
+function removeRemote(id) {
+  const r = remotes.get(id);
+  scene.remove(r.rig.root, r.tag);
+  r.torch.reset();
+  r.torch.hide();
+  spareTorches.push(r.torch);
+  remotes.delete(id);
+}
+function drawRemote(r, s, dt) {
+  const caught = mv.victim === s.id;
+  if (r.presses !== null && s.tn !== r.presses && !caught) r.torch.press();
+  r.presses = s.tn;
+  if (caught) r.torch.cancel();
+  r.torch.update(dt);
+  if (r.torch.time < 0) r.torch.on = !!s.to;
+  r.inPlay = caught || s.s === "alive" || s.s === "caught";
+  r.state = s;
+  let pos = s.p, heading = s.h, tilt = 0;
+  if (caught) {
+    const pose = holdPose(mv, mv.from);
+    ({ pos, heading, tilt } = pose);
+    r.animator.held(dt, biteState(mv).close > 0 ? 0 : flinging(mv) ? pose.air : 1);
+  } else {
+    if (s.g && !r.grounded && r.air > 0.15) r.animator.land(r.fall);
+    const moved = r.pos && dt > 0 ? Math.hypot(pos[0] - r.pos[0], pos[2] - r.pos[2]) / dt : 0;
+    const speed = s.w ? min8(moved, CONFIG.walkSpeed) : Math.hypot(s.v[0], s.v[2]);
+    r.animator.update(dt, speed, s.g, s.v[1], s.a, s.sd, s.low, s.sl);
+  }
+  r.grounded = s.g;
+  r.air = s.a;
+  if (!s.g) r.fall = -s.v[1];
+  r.pos = pos;
+  r.lean = damp(r.lean, caught ? 0 : s.sd, 12, dt);
+  const visible = r.inPlay && s.w?.phase !== "inside";
+  const { root } = r.rig;
+  root.visible = r.shown = visible;
+  root.position.set(pos[0] + cos10(heading) * r.lean * 0.1, pos[1], pos[2] - sin10(heading) * r.lean * 0.1);
+  root.rotation.order = "YXZ";
+  root.rotation.y = heading;
+  root.rotation.x = tilt;
+  root.rotation.z = r.lean * 0.35;
+  r.tag.visible = visible && !caught;
+  r.tag.position.set(pos[0], pos[1] + (s.low ? 1.5 : 2.12), pos[2]);
+}
+function drawDoors() {
+  const open = /* @__PURE__ */ new Set();
+  for (const s of drawn.players) {
+    if (s.id === myId || !s.w || forcedDoors.has(s.w.i) || me.wardrobe?.spot.index === s.w.i) continue;
+    const swing = s.w.phase === "inside" ? s.pk * 0.7 : sin10(clamp01(s.w.time / CONFIG.hiding.enterTime) * PI10) * 1.9;
+    level.setDoor(s.w.i, swing);
+    open.add(s.w.i);
+  }
+  for (const i of remoteDoors) {
+    if (!open.has(i) && !forcedDoors.has(i) && me.wardrobe?.spot.index !== i) level.setDoor(i, 0);
+  }
+  remoteDoors.clear();
+  for (const i of open) remoteDoors.add(i);
+}
+var teamKey = "";
+function drawTeam() {
+  const rows = (room?.players ?? []).map((p) => {
+    const s = drawn.players.find((o) => o.id === p.id);
+    const doing = !s ? "watching" : s.s === "alive" ? s.w ? "hiding" : "in the maze" : { caught: "caught!", dead: "dead", escaped: "escaped", waiting: "watching" }[s.s] ?? "";
+    return [p.colour, p.name + (p.id === myId ? " (you)" : ""), doing];
+  });
+  const key = JSON.stringify(rows);
+  if (key === teamKey) return;
+  teamKey = key;
+  $("team").replaceChildren(...rows.map(([colour, name, doing]) => {
+    const li = document.createElement("li");
+    const [dot, label, what] = ["i", "span", "span"].map((tag) => document.createElement(tag));
+    dot.style.background = css(CONFIG.colours[colour]);
+    label.className = "name";
+    label.textContent = name;
+    what.className = "where";
+    what.textContent = doing;
+    li.append(dot, label, what);
+    return li;
+  }));
+}
+function drawText(target) {
+  const free = canControl();
+  $("hiding").hidden = !(free && me.hidden);
+  const wardrobe = usableWardrobe();
+  const spotting = drawn.players.find((p) => p.id === myId)?.sp > 0;
+  const needTorch = !myTorch.on && !me.wardrobe && darkAt(me.pos[0], me.pos[2]) > 0.5;
+  $("hint").hidden = !(free && (me.hidden || wardrobe || needTorch));
+  $("hint").textContent = free && !me.hidden && !wardrobe && needTorch ? "It’s pitch black. Press T for your torch" : me.hidden ? mv.mode === "drag" && mv.target === myId ? "It saw you!" : spotting ? "It’s looking this way. Stop peeking!" : "Hold Space to peek · E to get out" : wardrobe && drawn.players.some((p) => p.id !== myId && p.w?.i === wardrobe.index) ? "Someone is in this wardrobe" : "Press E to hide in the wardrobe";
+  const away = Math.hypot(me.pos[0] - mv.pos[0], me.pos[2] - mv.pos[2]);
+  let danger = free && mv.phase === "chase" ? clamp01((7 - away) / 6) * (mv.mode === "hunt" && mv.target === myId ? 0.8 : 0.45) : 0;
+  const { since } = biteState(mv);
+  if (held && mv.phase === "kill" && since > 0) danger = clamp01(0.7 + since);
+  if (held && flinging(mv)) {
+    const hit = mv.phase === "dead" ? CONFIG.monster.flingSettle : mv.time - CONFIG.monster.flingWind - CONFIG.monster.flingAir;
+    danger = mv.time >= CONFIG.monster.flingWind + CONFIG.monster.flingAir * 0.8 || mv.phase === "dead" ? clamp01(0.95 - max11(0, hit) * 0.3) : 0.2;
+  }
+  $("danger").style.opacity = danger;
+  $("blackout").style.opacity = held && mv.phase === "kill" ? clamp01(1 - (CONFIG.monster.killTime - mv.time) / 0.5) : 0;
+  $("death").hidden = !(held && mv.phase === "dead");
+  $("win").hidden = !(escapedTimer > 0 && !results);
+  const mine = myTurn();
+  $("banner").hidden = mine || !!results || escapedTimer > 0 || !!room?.solo;
+  const why = { dead: "You were caught.", escaped: "You got out.", waiting: "A round is on. You’ll join the next one." }[status] ?? "";
+  $("banner").textContent = target ? `${why} Watching ${nameOf(target)} · Space for next player` : why;
+  const mode = { patrol: "wandering", search: "searching", hunt: "hunting", check: "checking on", drag: "opening the wardrobe of" }[mv.mode];
+  const whom = ["hunt", "check", "drag"].includes(mv.mode) && mv.target !== null ? ` ${mv.target === myId ? "you" : nameOf(mv.target)}` : "";
+  const distance = mine ? ` ${away.toFixed(0)} m,` : "";
+  const threat = mv.victim !== null ? mv.victim === myId ? "It has you" : `It has ${nameOf(mv.victim)}` : mv.phase === "grace" ? `Monster starts in ${max11(1, Math.ceil(mv.wait - mv.time))}` : `Monster${distance} ${mode}${whom}`;
+  $("state").textContent = mine ? me.state : status === "escaped" ? "Escaped" : "Spectating";
+  $("info").textContent = mine ? `${Math.hypot(me.vel[0], me.vel[2]).toFixed(1)} m/s · ${view.firstPerson ? "1st" : "3rd"} person · ${threat}` : threat;
+  $("cross").hidden = !(view.firstPerson && free);
+}
+var STEP2 = 1 / 60;
+var accumulator = 0;
+var last = performance.now();
+function frame(nowMs) {
+  const dt = max11(0, min8(0.1, (nowMs - last) / 1e3));
+  last = nowMs;
+  const now = nowMs / 1e3;
+  toastTimer = max11(0, toastTimer - dt);
+  $("toast").hidden = !toastTimer || !!results;
+  $("leave").hidden = !!results;
+  drawn = playing ? timeline.sample(performance.now() / 1e3) : null;
+  if (!drawn) {
+    monsterView.rig.root.visible = false;
+    if (myRig) myRig.root.visible = false;
+    camera.position.set(CONFIG.spawn[0], 1.7, CONFIG.spawn[2]);
+    camera.rotation.set(-0.05, now * 0.08, 0);
+    level.updateLights(CONFIG.spawn, now);
+    renderer.render(scene, camera);
+    return requestAnimationFrame(frame);
+  }
+  const m = drawn.m;
+  Object.assign(mv, {
+    pos: m.pos,
+    heading: m.heading,
+    speed: m.speed,
+    phase: m.phase,
+    time: m.time,
+    wait: m.wait,
+    mode: m.mode,
+    looking: m.looking,
+    victim: m.victim,
+    target: m.target,
+    from: m.from,
+    kind: m.kind,
+    to: m.to
+  });
+  wrongTimer = max11(0, wrongTimer - dt);
+  escapedTimer = max11(0, escapedTimer - dt);
+  if (mv.victim === myId && !held) {
+    held = true;
+    myTorch.cancel();
+    if (me.wardrobe) level.setDoor(me.wardrobe.spot.index, 0);
+    player.drop();
+    keys.clear();
+    input.peekHeld = false;
+    mapOpen = false;
+    grabFrom = [...me.pos];
+  } else if (mv.victim !== myId) held = false;
+  accumulator += dt;
+  while (accumulator >= STEP2) {
+    if (canControl()) {
+      myTorch.update(STEP2);
+      input.torchOn = myTorch.on;
+      player.update(STEP2);
+    } else me.prev = [...me.pos];
+    accumulator -= STEP2;
+  }
+  if (held) {
+    const pose = holdPose(mv, grabFrom);
+    me.pos = pose.pos;
+    me.prev = [...pose.pos];
+    me.heading = pose.heading;
+    me.tilt = pose.tilt;
+    me.state = mv.phase === "dead" ? "Dead" : "Caught";
+    myAnimator.held(dt, biteState(mv).close > 0 ? 0 : flinging(mv) ? pose.air : 1);
+  } else me.tilt = 0;
+  sendTimer += dt;
+  if (canControl() && sendTimer >= 1 / CONFIG.net.sendRate - 2e-3) sendState();
+  const a = accumulator / STEP2;
+  const p = me.pos.map((v, i) => me.prev[i] + (v - me.prev[i]) * a);
+  me.stepOffset = damp(me.stepOffset, 0, 16, dt);
+  p[1] += me.stepOffset;
+  myRig.root.visible = myTurn();
+  myRig.root.position.set(p[0] + cos10(me.heading) * me.lean * 0.1, p[1], p[2] - sin10(me.heading) * me.lean * 0.1);
+  myRig.root.rotation.order = "YXZ";
+  myRig.root.rotation.y = me.heading;
+  myRig.root.rotation.x = me.tilt;
+  myRig.root.rotation.z = me.lean * 0.35;
+  const seen = /* @__PURE__ */ new Set();
+  for (const s of drawn.players) {
+    const info = s.id !== myId && person(s.id);
+    if (!info) continue;
+    seen.add(s.id);
+    drawRemote(remote(info), s, dt);
+  }
+  for (const id of [...remotes.keys()]) if (!seen.has(id)) removeRemote(id);
+  drawDoors();
+  const where = (id) => id === myId ? myTurn() ? me.pos : null : remotes.get(id)?.pos ?? null;
+  monsterView.rig.root.visible = true;
+  monsterView.animate(dt, mv, where(mv.victim ?? mv.target) ?? [mv.pos[0], 0, mv.pos[2] + 100]);
+  let target = null, eye = p;
+  if (held) cameraRig.capture(dt, p, myRig, mv, view.firstPerson);
+  else if (myTurn()) cameraRig.follow(dt, p, me, myRig, view.firstPerson);
+  else {
+    const list = candidates();
+    if (!list.some((s) => s.id === watching)) watching = list[0]?.id ?? null;
+    const r = remotes.get(watching);
+    if (r) {
+      target = watching;
+      const s = r.state;
+      eye = s.w?.phase === "inside" ? world.hides[s.w.i].point(CONFIG.hiding.depth + 0.8) : r.pos;
+      if (mv.victim === watching) cameraRig.capture(dt, eye, r.rig, mv, false);
+      else cameraRig.follow(dt, eye, { low: s.low, wall: null, vel: s.v, grounded: true, wardrobe: null }, r.rig, false);
+    } else eye = [camera.position.x, 0, camera.position.z];
+  }
+  level.updateLights(eye, now);
+  camera.updateMatrixWorld?.();
+  if (myTurn()) {
+    myTorch.render(dt, {
+      pos: p,
+      heading: me.heading,
+      ...beamAim(),
+      wardrobe: me.wardrobe,
+      mouth: held ? mv.mouth : null,
+      firstPerson: view.firstPerson
+    }, camera);
+  } else myTorch.hide();
+  for (const [id, r] of remotes) {
+    const s = r.state;
+    if (r.shown) {
+      r.torch.render(dt, {
+        pos: r.pos,
+        heading: s.h,
+        yaw: s.ty,
+        pitch: s.tv,
+        wardrobe: s.w,
+        mouth: mv.victim === id ? mv.mouth : null
+      }, camera);
+    } else r.torch.hide();
+  }
+  const mates = [...remotes.values()].filter((r) => r.inPlay).map((r) => ({ pos: r.pos, colour: css(CONFIG.colours[r.colour]) }));
+  tasksView.render(now, {
+    from: eye,
+    yaw: view.yaw,
+    active: activeTask(),
+    wrong: wrongTimer > 0,
+    teammates: mates,
+    self: myTurn() ? me.pos : null,
+    mapOpen: mapOpen && !held && !results
+  });
+  drawText(target);
+  drawTeam();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+show("menu");
+requestAnimationFrame(frame);
+window.game = {
+  CONFIG,
+  world,
+  player: me,
+  view,
+  keys,
+  mv,
+  remotes,
+  level,
+  tasks: tasksView,
+  camera,
+  info: () => ({ screen, myId, status, held, round, room, watching, results, playing }),
+  torch: myTorch,
+  darkAt,
+  darkZones,
+  renderer,
+  net
+};
+</script>
+</body>
+</html>
